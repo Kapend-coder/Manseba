@@ -24,8 +24,16 @@ jobs:
           distribution: "temurin"
           java-version: "21"
 
-      - name: Configurer Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Préparer Android SDK (préinstallé sur Ubuntu)
+        run: |
+          SDK_DIR="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          echo "ANDROID_HOME=$SDK_DIR" >> $GITHUB_ENV
+          echo "ANDROID_SDK_ROOT=$SDK_DIR" >> $GITHUB_ENV
+          if [ -x "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" ]; then
+            yes | "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          elif command -v sdkmanager >/dev/null 2>&1; then
+            yes | sdkmanager --licenses > /dev/null || true
+          fi
 
       - name: Installer les dépendances & compiler le jeu Web 3D
         run: |
@@ -34,16 +42,17 @@ jobs:
 
       - name: Générer le projet Android Capacitor
         run: |
-          npm install --no-save @capacitor/core @capacitor/cli @capacitor/android
+          npm install --no-save @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7
           if [ ! -d "android" ]; then
             npx cap add android
           fi
           npx cap sync android
+          echo "sdk.dir=$ANDROID_HOME" > android/local.properties
           chmod +x android/gradlew
 
       - name: Compiler l'APK Android (Debug prête à installer)
         working-directory: android
-        run: ./gradlew assembleDebug
+        run: ./gradlew assembleDebug --no-daemon
 
       - name: Publier Manseba.apk en artefact téléchargeable
         uses: actions/upload-artifact@v4
