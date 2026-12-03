@@ -1,6 +1,11 @@
 class SoundEngine {
   private ctx: AudioContext | null = null;
   private muted: boolean = false;
+  private musicEnabled: boolean = true;
+  private musicPlaying: boolean = false;
+  private musicTimerId: number | null = null;
+  private musicStep: number = 0;
+  private noiseBuffer: AudioBuffer | null = null;
   private engineOsc: OscillatorNode | null = null;
   private engineGain: GainNode | null = null;
   private lowFuelBeepCooldown: number = 0;
@@ -27,6 +32,9 @@ class SoundEngine {
     this.muted = muted;
     if (muted) {
       this.stopEngine();
+      this.pauseMusicLoop();
+    } else if (this.musicPlaying && this.musicEnabled) {
+      this.launchMusicLoop();
     }
   }
 
@@ -34,8 +42,230 @@ class SoundEngine {
     return this.muted;
   }
 
+  public setMusicEnabled(enabled: boolean): void {
+    this.musicEnabled = enabled;
+    if (!enabled) {
+      this.pauseMusicLoop();
+    } else if (this.musicPlaying && !this.muted) {
+      this.launchMusicLoop();
+    }
+  }
+
+  public isMusicEnabled(): boolean {
+    return this.musicEnabled;
+  }
+
   public unlock(): void {
     this.ensureContext();
+  }
+
+  public startMusic(): void {
+    this.musicPlaying = true;
+    if (this.muted || !this.musicEnabled) return;
+    this.launchMusicLoop();
+  }
+
+  public stopMusic(): void {
+    this.musicPlaying = false;
+    this.pauseMusicLoop();
+  }
+
+  private pauseMusicLoop(): void {
+    if (this.musicTimerId !== null && typeof window !== 'undefined') {
+      window.clearInterval(this.musicTimerId);
+      this.musicTimerId = null;
+    }
+  }
+
+  private launchMusicLoop(): void {
+    if (typeof window === 'undefined' || this.musicTimerId !== null) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    // 12/8 traditional Congolese/Katanga groove (~155ms per pulse)
+    this.triggerAfricanStep();
+    this.musicTimerId = window.setInterval(() => {
+      if (!this.musicPlaying || this.muted || !this.musicEnabled) return;
+      this.triggerAfricanStep();
+    }, 158);
+  }
+
+  private getNoiseBuffer(ctx: AudioContext): AudioBuffer {
+    if (this.noiseBuffer && this.noiseBuffer.sampleRate === ctx.sampleRate) {
+      return this.noiseBuffer;
+    }
+    const length = Math.floor(ctx.sampleRate * 0.08);
+    const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < length; i++) {
+      data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (length * 0.35));
+    }
+    this.noiseBuffer = buffer;
+    return buffer;
+  }
+
+  private playKalimbaNote(ctx: AudioContext, freq: number, when: number, vol = 0.042, dur = 0.42): void {
+    const osc = ctx.createOscillator();
+    const overtone = ctx.createOscillator();
+    const gain = ctx.createGain();
+    const overGain = ctx.createGain();
+
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(freq, when);
+
+    overtone.type = 'sine';
+    overtone.frequency.setValueAtTime(freq * 2.0, when);
+
+    gain.gain.setValueAtTime(0.0001, when);
+    gain.gain.linearRampToValueAtTime(vol, when + 0.012);
+    gain.gain.exponentialRampToValueAtTime(0.0008, when + dur);
+
+    overGain.gain.setValueAtTime(0.0001, when);
+    overGain.gain.linearRampToValueAtTime(vol * 0.28, when + 0.006);
+    overGain.gain.exponentialRampToValueAtTime(0.0005, when + dur * 0.4);
+
+    osc.connect(gain);
+    overtone.connect(overGain);
+    overGain.connect(gain);
+    gain.connect(ctx.destination);
+
+    osc.start(when);
+    overtone.start(when);
+    osc.stop(when + dur + 0.02);
+    overtone.stop(when + dur * 0.45);
+  }
+
+  private playBalafonNote(ctx: AudioContext, freq: number, when: number, vol = 0.036, dur = 0.28): void {
+    const osc = ctx.createOscillator();
+    const bodyFilter = ctx.createBiquadFilter();
+    const gain = ctx.createGain();
+
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(freq, when);
+
+    bodyFilter.type = 'bandpass';
+    bodyFilter.frequency.setValueAtTime(freq * 1.15, when);
+    bodyFilter.Q.setValueAtTime(2.2, when);
+
+    gain.gain.setValueAtTime(0.0001, when);
+    gain.gain.linearRampToValueAtTime(vol, when + 0.008);
+    gain.gain.exponentialRampToValueAtTime(0.0008, when + dur);
+
+    osc.connect(bodyFilter);
+    bodyFilter.connect(gain);
+    gain.connect(ctx.destination);
+
+    osc.start(when);
+    osc.stop(when + dur + 0.02);
+  }
+
+  private playDjembeDrum(ctx: AudioContext, type: 'bass' | 'tone' | 'slap', when: number): void {
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+
+    if (type === 'bass') {
+      osc.frequency.setValueAtTime(112, when);
+      osc.frequency.exponentialRampToValueAtTime(56, when + 0.14);
+      gain.gain.setValueAtTime(0.065, when);
+      gain.gain.exponentialRampToValueAtTime(0.001, when + 0.18);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(when);
+      osc.stop(when + 0.19);
+    } else if (type === 'tone') {
+      osc.frequency.setValueAtTime(210, when);
+      osc.frequency.exponentialRampToValueAtTime(138, when + 0.09);
+      gain.gain.setValueAtTime(0.04, when);
+      gain.gain.exponentialRampToValueAtTime(0.001, when + 0.12);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(when);
+      osc.stop(when + 0.13);
+    } else {
+      osc.frequency.setValueAtTime(340, when);
+      osc.frequency.exponentialRampToValueAtTime(180, when + 0.06);
+      gain.gain.setValueAtTime(0.032, when);
+      gain.gain.exponentialRampToValueAtTime(0.001, when + 0.08);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(when);
+      osc.stop(when + 0.09);
+    }
+  }
+
+  private playShekere(ctx: AudioContext, when: number, accent: boolean): void {
+    const src = ctx.createBufferSource();
+    src.buffer = this.getNoiseBuffer(ctx);
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'highpass';
+    filter.frequency.setValueAtTime(3600, when);
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(accent ? 0.022 : 0.011, when);
+    gain.gain.exponentialRampToValueAtTime(0.0008, when + 0.055);
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(ctx.destination);
+    src.start(when);
+    src.stop(when + 0.06);
+  }
+
+  private triggerAfricanStep(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    const when = ctx.currentTime + 0.02;
+    // 24-step cycle (two 12/8 African measures: I - IV - I - V progression in F major pentatonic)
+    const step = this.musicStep % 24;
+    this.musicStep = (this.musicStep + 1) % 24;
+
+    // Frequencies in F Major Pentatonic:
+    // Bass: F2=87.31, Bb2=116.54, C3=130.81, D3=146.83
+    // Likembe / Balafon: F4=349.23, G4=392.00, A4=440.00, Bb4=466.16, C5=523.25, D5=587.33, F5=698.46, G5=783.99
+    const likembePattern: (number | null)[] = [
+      349.23, null, 440.0, 523.25, null, 587.33, 523.25, null, 440.0, 392.0, null, 349.23,
+      466.16, null, 587.33, 698.46, null, 587.33, 523.25, null, 440.0, 392.0, 440.0, null,
+    ];
+
+    const balafonCounter: (number | null)[] = [
+      null, 698.46, null, null, 783.99, null, null, 698.46, null, 587.33, null, 523.25,
+      null, null, 783.99, null, 698.46, null, 587.33, null, 523.25, null, 392.0, null,
+    ];
+
+    const bassPattern: (number | null)[] = [
+      87.31, null, null, null, null, null, 130.81, null, null, 146.83, null, null,
+      116.54, null, null, null, null, null, 130.81, null, null, 87.31, null, null,
+    ];
+
+    const likembeFreq = likembePattern[step];
+    if (likembeFreq) {
+      this.playKalimbaNote(ctx, likembeFreq, when, 0.04, 0.44);
+    }
+
+    const balafonFreq = balafonCounter[step];
+    if (balafonFreq) {
+      this.playBalafonNote(ctx, balafonFreq, when, 0.032, 0.3);
+    }
+
+    const bassFreq = bassPattern[step];
+    if (bassFreq) {
+      this.playBalafonNote(ctx, bassFreq, when, 0.052, 0.48);
+    }
+
+    // Traditional 12/8 Ngoma / Djembe rhythm
+    const barStep = step % 12;
+    if (barStep === 0 || barStep === 6) {
+      this.playDjembeDrum(ctx, 'bass', when);
+    } else if (barStep === 3 || barStep === 8 || barStep === 10) {
+      this.playDjembeDrum(ctx, 'tone', when);
+    } else if (barStep === 5 || barStep === 11) {
+      this.playDjembeDrum(ctx, 'slap', when);
+    }
+
+    // Continuous 12/8 Hosho / Shekere pulse
+    if (barStep % 2 === 0 || barStep === 5 || barStep === 11) {
+      this.playShekere(ctx, when, barStep % 3 === 0);
+    }
   }
 
   public startEngine(): void {
@@ -53,7 +283,7 @@ class SoundEngine {
       filter.type = 'lowpass';
       filter.frequency.value = 210;
 
-      gain.gain.value = 0.025;
+      gain.gain.value = 0.022;
 
       osc.connect(filter);
       filter.connect(gain);
@@ -78,7 +308,7 @@ class SoundEngine {
     }
     const targetFreq = 48 + Math.min(180, speedKmh) * 0.52;
     this.engineOsc.frequency.setTargetAtTime(targetFreq, this.ctx.currentTime, 0.08);
-    this.engineGain.gain.setTargetAtTime(0.026, this.ctx.currentTime, 0.08);
+    this.engineGain.gain.setTargetAtTime(0.022, this.ctx.currentTime, 0.08);
   }
 
   public stopEngine(): void {

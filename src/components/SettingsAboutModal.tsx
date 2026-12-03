@@ -7,10 +7,12 @@ import {
   Mail,
   MapPin,
   MessageCircle,
+  Music,
   Phone,
   RotateCcw,
   Settings,
   ShieldCheck,
+  Smartphone,
   Trash2,
   User,
   Volume2,
@@ -24,8 +26,12 @@ import { DEVELOPER_INFO } from '../game/constants';
 interface SettingsAboutModalProps {
   initialTab?: 'settings' | 'about';
   muted: boolean;
+  musicEnabled: boolean;
+  gyroEnabled: boolean;
   highScore: number;
   onToggleMute: () => void;
+  onToggleMusic: () => void;
+  onToggleGyro: () => void;
   onResetHighScore: () => void;
   onClose: () => void;
 }
@@ -33,8 +39,12 @@ interface SettingsAboutModalProps {
 export function SettingsAboutModal({
   initialTab = 'settings',
   muted,
+  musicEnabled,
+  gyroEnabled,
   highScore,
   onToggleMute,
+  onToggleMusic,
+  onToggleGyro,
   onResetHighScore,
   onClose,
 }: SettingsAboutModalProps) {
@@ -135,6 +145,58 @@ export function SettingsAboutModal({
                 </button>
               </div>
 
+              {/* Traditional African Music Setting */}
+              <div className="p-4 rounded-md bg-[#121823] border border-slate-800 flex items-center justify-between gap-4">
+                <div>
+                  <div className="font-display font-bold text-sm text-white">
+                    Musique africaine traditionnelle
+                  </div>
+                  <div className="text-xs text-slate-400 mt-0.5">
+                    {musicEnabled
+                      ? 'Mélodie Likembe, Balafon & Ngoma activée en course.'
+                      : 'Musique de fond en pause.'}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={onToggleMusic}
+                  className={`min-h-[42px] px-4 py-2 rounded text-xs font-bold flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    musicEnabled
+                      ? 'bg-amber-500/20 hover:bg-amber-500/30 text-[#FACC15] border border-[#FACC15]/60'
+                      : 'bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700'
+                  }`}
+                >
+                  <Music className="w-4 h-4" />
+                  {musicEnabled ? 'Activée' : 'Coupée'}
+                </button>
+              </div>
+
+              {/* Tilt / Gyroscope Steering Setting */}
+              <div className="p-4 rounded-md bg-[#121823] border border-slate-800 flex items-center justify-between gap-4">
+                <div>
+                  <div className="font-display font-bold text-sm text-white">
+                    Conduite par inclinaison (Téléphone)
+                  </div>
+                  <div className="text-xs text-slate-400 mt-0.5">
+                    {gyroEnabled
+                      ? 'Penchez le téléphone à droite ou à gauche pour diriger la moto.'
+                      : 'Inclinaison désactivée (boutons tactiles / clavier uniquement).'}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={onToggleGyro}
+                  className={`min-h-[42px] px-4 py-2 rounded text-xs font-bold flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    gyroEnabled
+                      ? 'bg-sky-500/20 hover:bg-sky-500/30 text-sky-300 border border-sky-500/60'
+                      : 'bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700'
+                  }`}
+                >
+                  <Smartphone className="w-4 h-4" />
+                  {gyroEnabled ? 'Activée' : 'Désactivée'}
+                </button>
+              </div>
+
               {/* Local Mode & Record Reset */}
               <div className="p-4 rounded-md bg-[#121823] border border-slate-800 flex flex-col gap-3">
                 <div className="flex items-center justify-between gap-4">
@@ -185,25 +247,35 @@ export function SettingsAboutModal({
                   pour pause.
                 </p>
                 <p>
-                  Mobile : Boutons tactiles Gauche / Droite, Accélérer / Ralentir, Sirène, ou
-                  glissement du doigt sur la route 3D.
+                  Mobile : Penchez le téléphone à droite ou à gauche pour diriger la moto, ou
+                  utilisez les boutons tactiles Gauche / Droite, Accélérer / Ralentir et Sirène.
                 </p>
               </div>
             </>
           ) : (
             <div className="flex flex-col gap-4">
-              {/* Smart Solution / Designer Identity Card */}
+              {/* Smart Solution / Designers Identity Card */}
               <div className="p-4 rounded-md bg-[#121823] border border-[#FACC15]/50 flex flex-col gap-3">
                 <div className="flex items-start justify-between gap-3">
-                  <div>
+                  <div className="flex flex-col gap-2">
                     <div className="text-[11px] font-bold tracking-wider text-[#FACC15] uppercase">
                       Studio &amp; Conception · {DEVELOPER_INFO.studioName}
                     </div>
-                    <div className="font-display text-lg font-extrabold text-white mt-0.5">
-                      {DEVELOPER_INFO.developerName}
+                    <div>
+                      <div className="font-display text-lg font-extrabold text-white">
+                        {DEVELOPER_INFO.developerName}
+                      </div>
+                      <div className="text-xs text-sky-300 font-semibold">
+                        {DEVELOPER_INFO.role}
+                      </div>
                     </div>
-                    <div className="text-xs text-sky-300 font-semibold mt-0.5">
-                      {DEVELOPER_INFO.role}
+                    <div className="pt-2 border-t border-slate-800/80">
+                      <div className="font-display text-base font-extrabold text-white">
+                        {DEVELOPER_INFO.coDesignerName}
+                      </div>
+                      <div className="text-xs text-amber-300 font-semibold">
+                        {DEVELOPER_INFO.coDesignerRole}
+                      </div>
                     </div>
                   </div>
                   <div className="px-2.5 py-1.5 rounded bg-[#1D4ED8] text-[#FACC15] font-display font-extrabold text-xs shrink-0">

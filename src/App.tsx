@@ -9,6 +9,8 @@ import { soundEngine } from './game/audio';
 import {
   ARENA_HEIGHT,
   ARENA_WIDTH,
+  GYRO_STORAGE_KEY,
+  MUSIC_STORAGE_KEY,
   clearSavedHighScore,
   getSavedHighScore,
   getSavedLeaderboard,
@@ -39,6 +41,27 @@ import {
 
 const CAMERA_MODES: CameraMode[] = ['chase', 'hood', 'aerial'];
 
+function getSavedFlag(key: string, defaultValue: boolean): boolean {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return defaultValue;
+    const raw = window.localStorage.getItem(key);
+    if (raw === null) return defaultValue;
+    return raw === '1';
+  } catch {
+    return defaultValue;
+  }
+}
+
+function saveFlag(key: string, value: boolean): void {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.setItem(key, value ? '1' : '0');
+    }
+  } catch {
+    // Ignore storage errors
+  }
+}
+
 export default function App() {
   const [gameState, setGameState] = useState<GameState>('TITLE_MENU');
   const [playerName, setPlayerName] = useState<string>(() => getSavedPlayerName());
@@ -50,6 +73,12 @@ export default function App() {
   const [highScore, setHighScore] = useState<number>(() => getSavedHighScore());
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>(() => getSavedLeaderboard());
   const [muted, setMuted] = useState<boolean>(false);
+  const [musicEnabled, setMusicEnabled] = useState<boolean>(() =>
+    getSavedFlag(MUSIC_STORAGE_KEY, true)
+  );
+  const [gyroEnabled, setGyroEnabled] = useState<boolean>(() =>
+    getSavedFlag(GYRO_STORAGE_KEY, true)
+  );
   const [gameOverSummary, setGameOverSummary] = useState<GameOverSummary | null>(null);
   const [hud, setHud] = useState<HudSnapshot | null>(null);
   const [settingsModalTab, setSettingsModalTab] = useState<'settings' | 'about' | null>(null);
@@ -60,6 +89,8 @@ export default function App() {
   const simRef = useRef<GameSimulation | null>(null);
   const gameStateRef = useRef<GameState>(gameState);
   const activePointerIdRef = useRef<number | null>(null);
+  const gyroRawAngleRef = useRef<number>(0);
+  const gyroZeroOffsetRef = useRef<number>(0);
 
   const inputRef = useRef<InputState>({
     left: false,
@@ -67,11 +98,33 @@ export default function App() {
     accelerate: false,
     brake: false,
     pointerSteerX: null,
+    tiltSteer: null,
   });
 
   useEffect(() => {
     gameStateRef.current = gameState;
   }, [gameState]);
+
+  useEffect(() => {
+    soundEngine.setMusicEnabled(musicEnabled);
+  }, [musicEnabled]);
+
+  const requestGyroPermissionIfNeeded = useCallback(async () => {
+    try {
+      const DeviceOrient = window.DeviceOrientationEvent as unknown as {
+        requestPermission?: () => Promise<'granted' | 'denied'>;
+      };
+      if (DeviceOrient && typeof DeviceOrient.requestPermission === 'function') {
+        const res = await DeviceOrient.requestPermission();
+        if (res !== 'granted') {
+          setGyroEnabled(false);
+          saveFlag(GYRO_STORAGE_KEY, false);
+        }
+      }
+    } catch {
+      // Ignore on browsers/WebViews where DeviceOrientation needs no permission prompt
+    }
+  }, []);
 
   const resetInputs = useCallback(() => {
     inputRef.current = {
@@ -80,6 +133,7 @@ export default function App() {
       accelerate: false,
       brake: false,
       pointerSteerX: null,
+      tiltSteer: null,
     };
     activePointerIdRef.current = null;
   }, []);
@@ -113,6 +167,12 @@ export default function App() {
   const startRace = useCallback(() => {
     soundEngine.unlock();
     soundEngine.setMuted(muted);
+    soundEngine.setMusicEnabled(musicEnabled);
+    soundEngine.startMusic();
+    if (gyroEnabled) {
+      void requestGyroPermissionIfNeeded();
+    }
+    gyroZeroOffsetRef.current = 0;
     resetInputs();
     setGameOverSummary(null);
     setSettingsModalTab(null);
@@ -139,9 +199,12 @@ export default function App() {
   }, [
     cameraMode,
     difficultyId,
+    gyroEnabled,
     missionId,
+    musicEnabled,
     muted,
     playerName,
+    requestGyroPermissionIfNeeded,
     resetInputs,
     routeId,
     vehicleId,
@@ -153,6 +216,34 @@ export default function App() {
       soundEngine.setMuted(next);
       return next;
     });
+  }, []);
+
+  const handleToggleMusic = useCallback(() => {
+    setMusicEnabled((prev) => {
+      const next = !prev;
+      saveFlag(MUSIC_STORAGE_KEY, next);
+      soundEngine.unlock();
+      soundEngine.setMusicEnabled(next);
+      return next;
+    });
+  }, []);
+
+  const handleToggleGyro = useCallback(() => {
+    setGyroEnabled((prev) => {
+      const next = !prev;
+      saveFlag(GYRO_STORAGE_KEY, next);
+      if (next) {
+        void requestGyroPermissionIfNeeded();
+      } else {
+        inputRef.current.tiltSteer = null;
+      }
+      return next;
+    });
+  }, [requestGyroPermissionIfNeeded]);
+
+  const handleCalibrateGyro = useCallback(() => {
+    gyroZeroOffsetRef.current = gyroRawAngleRef.current;
+    inputRef.current.tiltSteer = 0;
   }, []);
 
   const handleResetHighScore = useCallback(() => {
@@ -168,10 +259,12 @@ export default function App() {
   const handlePause = useCallback(() => {
     if (gameState === 'PLAYING') {
       soundEngine.stopEngine();
+      soundEngine.stopMusic();
       resetInputs();
       setGameState('PAUSED');
     } else if (gameState === 'PAUSED' && !settingsModalTab) {
       soundEngine.unlock();
+      soundEngine.startMusic();
       setGameState('PLAYING');
     }
   }, [gameState, resetInputs, settingsModalTab]);
@@ -179,6 +272,7 @@ export default function App() {
   const handleOpenSettingsInGame = useCallback(() => {
     if (gameState === 'PLAYING') {
       soundEngine.stopEngine();
+      soundEngine.stopMusic();
       resetInputs();
       setGameState('PAUSED');
     }
@@ -187,6 +281,7 @@ export default function App() {
 
   const handleBackToMenu = useCallback(() => {
     soundEngine.stopEngine();
+    soundEngine.stopMusic();
     resetInputs();
     simRef.current = null;
     setGameOverSummary(null);
@@ -379,8 +474,59 @@ export default function App() {
   }, [runSeed, gameState === 'TITLE_MENU']);
 
   useEffect(() => {
+    if (gameState === 'PLAYING') {
+      soundEngine.startMusic();
+    } else {
+      soundEngine.stopMusic();
+    }
+  }, [gameState]);
+
+  // Phone tilt steering (DeviceOrientationEvent: tilt right -> steer right, tilt left -> steer left)
+  useEffect(() => {
+    if (gameState !== 'PLAYING' || !gyroEnabled || typeof window === 'undefined') {
+      inputRef.current.tiltSteer = null;
+      return;
+    }
+
+    const handleDeviceOrientation = (e: DeviceOrientationEvent) => {
+      if (e.gamma === null && e.beta === null) return;
+      const screenAngle =
+        window.screen?.orientation?.angle ??
+        (typeof window.orientation === 'number' ? window.orientation : 0);
+
+      let rawTilt = 0;
+      if (screenAngle === 90) {
+        rawTilt = e.beta ?? 0;
+      } else if (screenAngle === -90 || screenAngle === 270) {
+        rawTilt = -(e.beta ?? 0);
+      } else if (screenAngle === 180) {
+        rawTilt = -(e.gamma ?? 0);
+      } else {
+        rawTilt = e.gamma ?? 0;
+      }
+
+      gyroRawAngleRef.current = rawTilt;
+      const delta = rawTilt - gyroZeroOffsetRef.current;
+      const deadzone = 4.0;
+      let steer = 0;
+      if (Math.abs(delta) > deadzone) {
+        const effective = Math.sign(delta) * (Math.abs(delta) - deadzone);
+        steer = Math.max(-1, Math.min(1, effective / 20));
+      }
+      inputRef.current.tiltSteer = steer;
+    };
+
+    window.addEventListener('deviceorientation', handleDeviceOrientation);
+    return () => {
+      window.removeEventListener('deviceorientation', handleDeviceOrientation);
+      inputRef.current.tiltSteer = null;
+    };
+  }, [gameState, gyroEnabled]);
+
+  useEffect(() => {
     return () => {
       soundEngine.stopEngine();
+      soundEngine.stopMusic();
     };
   }, []);
 
@@ -438,8 +584,12 @@ export default function App() {
           <SettingsAboutModal
             initialTab={settingsModalTab}
             muted={muted}
+            musicEnabled={musicEnabled}
+            gyroEnabled={gyroEnabled}
             highScore={highScore}
             onToggleMute={handleToggleMute}
+            onToggleMusic={handleToggleMusic}
+            onToggleGyro={handleToggleGyro}
             onResetHighScore={handleResetHighScore}
             onClose={() => setSettingsModalTab(null)}
           />
@@ -480,6 +630,9 @@ export default function App() {
             speedKmh={hud?.speedKmh ?? 80}
             sirenActiveSec={hud?.sirenActiveSec ?? 0}
             sirenCooldownSec={hud?.sirenCooldownSec ?? 0}
+            gyroEnabled={gyroEnabled}
+            onToggleGyro={handleToggleGyro}
+            onCalibrateGyro={handleCalibrateGyro}
             onSteerLeft={(pressed) => {
               inputRef.current.left = pressed;
               if (pressed) inputRef.current.pointerSteerX = null;
@@ -508,6 +661,7 @@ export default function App() {
         <PauseModal
           onResume={() => {
             soundEngine.unlock();
+            soundEngine.startMusic();
             setGameState('PLAYING');
           }}
           onOpenSettings={() => setSettingsModalTab('settings')}
@@ -520,8 +674,12 @@ export default function App() {
         <SettingsAboutModal
           initialTab={settingsModalTab}
           muted={muted}
+          musicEnabled={musicEnabled}
+          gyroEnabled={gyroEnabled}
           highScore={highScore}
           onToggleMute={handleToggleMute}
+          onToggleMusic={handleToggleMusic}
+          onToggleGyro={handleToggleGyro}
           onResetHighScore={handleResetHighScore}
           onClose={() => setSettingsModalTab(null)}
         />

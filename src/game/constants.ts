@@ -21,13 +21,17 @@ export const LANE_WIDTH = ROAD_WIDTH / LANE_COUNT; // 82
 export const HIGH_SCORE_STORAGE_KEY = 'katanga_turbo_high_score_v1';
 export const PLAYER_NAME_STORAGE_KEY = 'katanga_wewa_player_name_v1';
 export const LEADERBOARD_STORAGE_KEY = 'katanga_wewa_leaderboard_v1';
+export const GYRO_STORAGE_KEY = 'manseba_gyro_enabled_v1';
+export const MUSIC_STORAGE_KEY = 'manseba_music_enabled_v1';
 
 export const DEVELOPER_INFO = {
   appName: 'Manseba — Lubumbashi & Kolwezi',
-  version: '3.1 · Édition 3D GTA Locale',
+  version: '3.2 · Édition 3D GTA & Android',
   studioName: 'Smart Solution',
   developerName: 'Arsène KAPEND A KALEND',
   role: 'Ingénieur & Développeur de Solutions Logicielles Indépendantes',
+  coDesignerName: 'MUJING IRUNG Reagan',
+  coDesignerRole: 'Ingénieur Électromécanicien',
   email: 'kapend@katanga-tech.online',
   phone: '+243 977 811 446',
   phoneLocal: '0977811446',
@@ -37,7 +41,7 @@ export const DEVELOPER_INFO = {
   websiteCloud: 'https://smartsolution-jq7ceh5rya-nw.a.run.app',
   location: 'Kolwezi, Province du Lualaba · RDC',
   coverage: 'Kolwezi • Lubumbashi • Kinshasa • Goma • Afrique & Monde',
-  bio: 'Passionné par la création d’outils numériques robustes, Arsène KAPEND conçoit des architectures logicielles autonomes capables de fonctionner à 100 % sans connexion Internet, adaptées aux réalités des marchés, dépôts et entreprises africaines.',
+  bio: 'Conçu par Arsène KAPEND A KALEND (Ingénieur & Développeur de Solutions Logicielles Indépendantes) et MUJING IRUNG Reagan (Ingénieur Électromécanicien), ce projet illustre l’ingénierie numérique du Katanga : des applications et jeux 100 % autonomes, hors-ligne et adaptés aux réalités locales.',
   services: [
     'Création de Sites Web Vitrine & E-commerce avec commandes WhatsApp',
     'Développement d’Applications Mobiles Android sur mesure (100 % hors-ligne)',
@@ -49,7 +53,7 @@ export const DEVELOPER_INFO = {
     'Assistance Directe WhatsApp au +243 977 811 446',
   ],
   description:
-    'Jeu d’action et de course 3D en vue réaliste type GTA conçu par Smart Solution, 100 % local et hors-ligne. Choisissez les rues de Lubumbashi ou de Kolwezi, protégez les vendeuses de légumes et neutralisez les Kuluna et Biongozis au fil des missions.',
+    'Jeu d’action et de course 3D en vue réaliste type GTA conçu par Smart Solution (Arsène KAPEND A KALEND & MUJING IRUNG Reagan), 100 % local et hors-ligne. Choisissez les rues de Lubumbashi ou de Kolwezi, protégez les vendeuses de légumes et neutralisez les Kuluna et Biongozis au fil des missions.',
 };
 
 export const ROUTES: Record<RouteId, RouteConfig> = {
@@ -79,9 +83,9 @@ export const ROUTES: Record<RouteId, RouteConfig> = {
     speedRampPerKm: 4.8,
     trafficDensity: 1.15,
     obstacleFrequency: 1.05,
-    initialTimeSec: 58,
+    initialTimeSec: 85,
     checkpointIntervalKm: 1.3,
-    checkpointBonusSec: 22,
+    checkpointBonusSec: 28,
     hasRoundabouts: true,
   },
   kolwezi: {
@@ -110,9 +114,9 @@ export const ROUTES: Record<RouteId, RouteConfig> = {
     speedRampPerKm: 5.8,
     trafficDensity: 1.02,
     obstacleFrequency: 1.12,
-    initialTimeSec: 60,
+    initialTimeSec: 90,
     checkpointIntervalKm: 1.5,
-    checkpointBonusSec: 22,
+    checkpointBonusSec: 28,
     hasRoundabouts: true,
   },
 };
@@ -206,11 +210,11 @@ export const VEHICLES: Record<VehicleId, VehicleConfig> = {
     height: 84,
     steerSpeed: 295,
     speedBonus: 1.0,
-    maxHealth: 4,
-    fuelEfficiency: 1.0,
+    maxHealth: 6,
+    fuelEfficiency: 0.9,
     ratingSpeed: 3,
     ratingHandling: 4,
-    ratingArmor: 3,
+    ratingArmor: 4,
     primaryColor: '#FACC15',
     secondaryColor: '#1D4ED8',
     previewImage: '/src/assets/images/congo_taxi_lushi_1796291421959.jpg',
@@ -220,16 +224,16 @@ export const VEHICLES: Record<VehicleId, VehicleConfig> = {
     name: 'Moto Wewa',
     tagline: 'Bleu-Jaune · Gilet Nom',
     description:
-      'Moto bleu et jaune avec motard portant un gilet réfléchissant floqué de votre nom dans le dos ! Agile mais sensible aux chocs.',
+      'Moto bleu et jaune avec motard portant un gilet réfléchissant floqué de votre nom dans le dos ! Agile et endurante.',
     width: 32,
     height: 66,
     steerSpeed: 385,
     speedBonus: 1.12,
-    maxHealth: 2,
-    fuelEfficiency: 0.8,
+    maxHealth: 5,
+    fuelEfficiency: 0.72,
     ratingSpeed: 5,
     ratingHandling: 5,
-    ratingArmor: 2,
+    ratingArmor: 3,
     primaryColor: '#1D4ED8',
     secondaryColor: '#FACC15',
     previewImage: '/src/assets/images/congo_moto_wewa_1796291423166.jpg',
@@ -244,8 +248,8 @@ export const VEHICLES: Record<VehicleId, VehicleConfig> = {
     height: 90,
     steerSpeed: 245,
     speedBonus: 0.96,
-    maxHealth: 6,
-    fuelEfficiency: 1.12,
+    maxHealth: 8,
+    fuelEfficiency: 1.0,
     ratingSpeed: 3,
     ratingHandling: 2,
     ratingArmor: 5,

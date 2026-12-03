@@ -1,9 +1,21 @@
-import { ChevronLeft, ChevronRight, Gauge, Minus, Plus, Siren } from 'lucide-react';
+import {
+  ChevronLeft,
+  ChevronRight,
+  Crosshair,
+  Gauge,
+  Minus,
+  Plus,
+  Siren,
+  Smartphone,
+} from 'lucide-react';
 
 interface TouchControlsProps {
   speedKmh: number;
   sirenActiveSec: number;
   sirenCooldownSec: number;
+  gyroEnabled: boolean;
+  onToggleGyro: () => void;
+  onCalibrateGyro: () => void;
   onSteerLeft: (pressed: boolean) => void;
   onSteerRight: (pressed: boolean) => void;
   onAccelerate: (pressed: boolean) => void;
@@ -16,6 +28,9 @@ export function TouchControls({
   speedKmh,
   sirenActiveSec,
   sirenCooldownSec,
+  gyroEnabled,
+  onToggleGyro,
+  onCalibrateGyro,
   onSteerLeft,
   onSteerRight,
   onAccelerate,
@@ -28,8 +43,8 @@ export function TouchControls({
 
   return (
     <div className="w-full max-w-3xl mx-auto px-3 pb-2.5 pt-1.5 z-20 select-none">
-      {/* Speed & Siren Strip */}
-      <div className="flex flex-wrap items-center justify-center gap-2 sm:gap-3 mb-2">
+      {/* Speed, Siren & Phone Tilt Strip */}
+      <div className="flex flex-wrap items-center justify-center gap-1.5 sm:gap-2.5 mb-2">
         <button
           type="button"
           onPointerDown={(e) => {
@@ -41,7 +56,7 @@ export function TouchControls({
           onPointerLeave={() => onBrake(false)}
           onPointerCancel={() => onBrake(false)}
           aria-label="Diminuer la vitesse"
-          className="touch-none select-none min-h-[42px] px-3 sm:px-4 py-2 rounded-xl bg-[#182131] hover:bg-[#233047] active:bg-rose-500 active:text-white border border-slate-700 text-rose-300 font-display font-bold text-xs sm:text-sm flex items-center gap-1.5 shadow transition-colors cursor-pointer"
+          className="touch-none select-none min-h-[40px] px-3 sm:px-4 py-1.5 rounded-xl bg-[#182131] hover:bg-[#233047] active:bg-rose-500 active:text-white border border-slate-700 text-rose-300 font-display font-bold text-xs sm:text-sm flex items-center gap-1.5 shadow transition-colors cursor-pointer"
         >
           <Minus className="w-4 h-4" />
           <span>Ralentir</span>
@@ -63,7 +78,7 @@ export function TouchControls({
           onPointerLeave={() => onAccelerate(false)}
           onPointerCancel={() => onAccelerate(false)}
           aria-label="Augmenter la vitesse"
-          className="touch-none select-none min-h-[42px] px-3 sm:px-4 py-2 rounded-xl bg-[#182131] hover:bg-[#233047] active:bg-emerald-500 active:text-slate-950 border border-slate-700 text-emerald-300 font-display font-bold text-xs sm:text-sm flex items-center gap-1.5 shadow transition-colors cursor-pointer"
+          className="touch-none select-none min-h-[40px] px-3 sm:px-4 py-1.5 rounded-xl bg-[#182131] hover:bg-[#233047] active:bg-emerald-500 active:text-slate-950 border border-slate-700 text-emerald-300 font-display font-bold text-xs sm:text-sm flex items-center gap-1.5 shadow transition-colors cursor-pointer"
         >
           <Plus className="w-4 h-4" />
           <span>Accélérer</span>
@@ -74,7 +89,7 @@ export function TouchControls({
           onClick={onTriggerSiren}
           disabled={!sirenReady && !sirenActive}
           aria-label="Activer la sirène pour disperser les Kuluna ou Biongozis"
-          className={`touch-none select-none min-h-[42px] px-3 sm:px-4 py-2 rounded-xl font-display font-bold text-xs sm:text-sm flex items-center gap-1.5 shadow transition-colors whitespace-nowrap cursor-pointer ${
+          className={`touch-none select-none min-h-[40px] px-3 sm:px-4 py-1.5 rounded-xl font-display font-bold text-xs sm:text-sm flex items-center gap-1.5 shadow transition-colors whitespace-nowrap cursor-pointer ${
             sirenActive
               ? 'bg-sky-500 text-slate-950 border border-sky-300'
               : sirenReady
@@ -91,6 +106,33 @@ export function TouchControls({
               : `${Math.ceil(sirenCooldownSec)}s`}
           </span>
         </button>
+
+        <button
+          type="button"
+          onClick={onToggleGyro}
+          aria-label={gyroEnabled ? 'Désactiver conduite par inclinaison' : 'Activer conduite par inclinaison'}
+          className={`touch-none select-none min-h-[40px] px-2.5 sm:px-3 py-1.5 rounded-xl font-display font-bold text-xs flex items-center gap-1.5 shadow transition-colors whitespace-nowrap cursor-pointer border ${
+            gyroEnabled
+              ? 'bg-sky-500/20 text-sky-200 border-sky-400/70'
+              : 'bg-[#182131] text-slate-300 border-slate-700'
+          }`}
+        >
+          <Smartphone className="w-3.5 h-3.5" />
+          <span>{gyroEnabled ? 'Inclinaison ON' : 'Inclinaison OFF'}</span>
+        </button>
+
+        {gyroEnabled && (
+          <button
+            type="button"
+            onClick={onCalibrateGyro}
+            aria-label="Recentrer l'inclinaison du téléphone"
+            title="Recentrer la position neutre du téléphone"
+            className="touch-none select-none min-h-[40px] px-2.5 py-1.5 rounded-xl bg-[#182131] hover:bg-[#233047] border border-slate-700 text-amber-300 font-display font-bold text-xs flex items-center gap-1 shadow transition-colors whitespace-nowrap cursor-pointer"
+          >
+            <Crosshair className="w-3.5 h-3.5" />
+            <span>Centrer</span>
+          </button>
+        )}
       </div>
 
       {/* Left / Right Steering Pads */}
@@ -129,7 +171,7 @@ export function TouchControls({
       </div>
 
       <p className="hidden md:block text-center text-[11px] text-slate-400 mt-1.5">
-        Clavier : Flèches ou Q/D diriger · Haut/W/Z accélérer · Bas/S ralentir · E sirène · C vue 3D · Espace pause
+        Clavier : Flèches ou Q/D diriger · Haut/W/Z accélérer · Bas/S ralentir · E sirène · C vue 3D · Sur mobile : inclinez le téléphone à gauche/droite
       </p>
     </div>
   );

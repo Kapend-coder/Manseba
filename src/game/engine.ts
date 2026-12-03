@@ -817,7 +817,8 @@ function evaluateMissionProgress(sim: GameSimulation): void {
     sim.missionsCompleted += 1;
     sim.score += bonusPts;
     sim.fuel = Math.min(100, sim.fuel + 25);
-    sim.timeLeftSec += 20;
+    sim.health = Math.min(sim.maxHealth, sim.health + 1);
+    sim.timeLeftSec += 25;
 
     const currentIdx = MISSION_ORDER.indexOf(sim.missionId);
     const nextMissionId = MISSION_ORDER[(currentIdx + 1) % MISSION_ORDER.length];
@@ -834,7 +835,7 @@ function evaluateMissionProgress(sim: GameSimulation): void {
     sim.missionBannerTimer = 3.6;
     pushAlert(
       sim,
-      `MISSION ACCOMPLIE ! +${bonusPts} pts · +25% carburant · +20s`,
+      `MISSION ACCOMPLIE ! +${bonusPts} pts · +1 Vie · +25% carb. · +25s`,
       'success',
       3.0
     );
@@ -979,6 +980,10 @@ export function stepSimulation(
     } else {
       sim.playerTilt *= 0.85;
     }
+  } else if (input.tiltSteer !== null && Math.abs(input.tiltSteer) > 0.04) {
+    const steerFactor = Math.max(-1, Math.min(1, input.tiltSteer));
+    sim.playerX += steerFactor * vehicle.steerSpeed * 1.18 * dt;
+    sim.playerTilt += (steerFactor * 0.22 - sim.playerTilt) * Math.min(1, dt * 12);
   } else {
     sim.playerTilt += (0 - sim.playerTilt) * Math.min(1, dt * 10);
   }
@@ -1005,9 +1010,9 @@ export function stepSimulation(
     sim.checkpointBannerTimer = 1.8;
   }
 
-  // Fuel lasts ~80-95s per tank
+  // Fuel lasts ~125-150s per tank so runs feel generous and fair
   const fuelDrain =
-    (0.62 + (sim.speedKmh / 100) * 0.48) * vehicle.fuelEfficiency * diff.fuelDrainMultiplier;
+    (0.42 + (sim.speedKmh / 100) * 0.32) * vehicle.fuelEfficiency * diff.fuelDrainMultiplier;
   sim.fuel = Math.max(0, sim.fuel - fuelDrain * dt);
 
   if (sim.fuel > 0 && sim.fuel <= 25) {
@@ -1151,11 +1156,21 @@ export function stepSimulation(
     if (e.kind === 'fuel' && !e.collected) {
       if (dx < hitW + 8 && dy < hitH + 8) {
         e.collected = true;
-        sim.fuel = Math.min(100, sim.fuel + 38);
+        sim.fuel = Math.min(100, sim.fuel + 42);
+        const healed = sim.health < sim.maxHealth;
+        if (healed) {
+          sim.health = Math.min(sim.maxHealth, sim.health + 1);
+        }
         sim.missionFuelPicked += 1;
         const pts = Math.round(100 * diff.scoreMultiplier);
         sim.score += pts;
-        addFloatingText(sim, e.x, e.y, '+38% Carburant', '#10B981');
+        addFloatingText(
+          sim,
+          e.x,
+          e.y,
+          healed ? '+42% Carburant · +1 Vie' : '+42% Carburant',
+          '#10B981'
+        );
         spawnParticles(sim, e.x, e.y, '#10B981', 12);
         soundEngine.playFuel();
         sim.entities.splice(i, 1);
@@ -1176,21 +1191,18 @@ export function stepSimulation(
       }
     } else if (e.kind === 'median_block') {
       if (dx < hitW && dy < hitH) {
-        // Deflect player smoothly back onto their side of the concrete block divider
+        // Deflect player smoothly back onto their side of the concrete block divider without instant death
         const midX = ARENA_WIDTH * 0.5;
         sim.playerX = sim.playerX < midX ? midX - hitW - 3 : midX + hitW + 3;
-        if (sim.invulnTimer <= 0 && !e.hit) {
+        if (!e.hit) {
           e.hit = true;
-          sim.health = Math.max(0, sim.health - 1);
-          sim.invulnTimer = 1.05;
-          sim.slowTimer = 0.55;
-          sim.shakeTimer = 0.25;
-          sim.shakeIntensity = 6;
-          sim.speedKmh = Math.max(35, sim.speedKmh * 0.68);
-          pushAlert(sim, 'Séparateur en bloc ciment ! Passez par les ouvertures', 'danger', 1.9);
-          addFloatingText(sim, sim.playerX, sim.playerY - 35, '-1 Vie (Ciment)', '#F87171');
-          spawnParticles(sim, sim.playerX, sim.playerY, '#CBD5E1', 14);
-          soundEngine.playHit(true);
+          sim.slowTimer = Math.max(sim.slowTimer, 0.35);
+          sim.shakeTimer = Math.max(sim.shakeTimer, 0.16);
+          sim.shakeIntensity = Math.max(sim.shakeIntensity, 4);
+          sim.speedKmh = Math.max(42, sim.speedKmh * 0.86);
+          pushAlert(sim, 'Séparateur en bloc ciment ! Passez par les ouvertures', 'warning', 1.5);
+          spawnParticles(sim, sim.playerX, sim.playerY, '#CBD5E1', 8);
+          soundEngine.playHit(false);
         }
       }
     } else if (
@@ -1216,6 +1228,18 @@ export function stepSimulation(
           continue;
         }
 
+        if (e.kind === 'pothole') {
+          e.hit = true;
+          sim.slowTimer = Math.max(sim.slowTimer, 0.65);
+          sim.shakeTimer = Math.max(sim.shakeTimer, 0.2);
+          sim.shakeIntensity = Math.max(sim.shakeIntensity, 4.5);
+          sim.speedKmh = Math.max(40, sim.speedKmh * 0.82);
+          pushAlert(sim, 'Nid-de-poule ! Ralentissement', 'warning', 1.4);
+          spawnParticles(sim, sim.playerX, sim.playerY, '#A16207', 8);
+          soundEngine.playHit(false);
+          continue;
+        }
+
         if (sim.invulnTimer <= 0) {
           e.hit = true;
           const isHeavy =
@@ -1224,24 +1248,22 @@ export function stepSimulation(
             e.kind === 'vendor' ||
             e.kind === 'troublemaker';
           sim.health = Math.max(0, sim.health - 1);
-          sim.invulnTimer = 1.15;
-          sim.slowTimer = isHeavy ? 0.9 : 0.6;
-          sim.shakeTimer = isHeavy ? 0.35 : 0.22;
-          sim.shakeIntensity = isHeavy ? 8 : 5;
-          sim.speedKmh = Math.max(35, sim.speedKmh * (isHeavy ? 0.52 : 0.72));
+          sim.invulnTimer = 2.2;
+          sim.slowTimer = isHeavy ? 0.75 : 0.55;
+          sim.shakeTimer = isHeavy ? 0.3 : 0.2;
+          sim.shakeIntensity = isHeavy ? 7 : 4.5;
+          sim.speedKmh = Math.max(40, sim.speedKmh * (isHeavy ? 0.62 : 0.78));
 
           if (e.kind === 'troublemaker') {
-            sim.score = Math.max(0, sim.score - 120);
+            sim.score = Math.max(0, sim.score - 100);
           }
 
           const threatName = route.threatName;
           const hitMsg =
             e.kind === 'troublemaker'
-              ? `Agression ${threatName} ! -120 pts volés !`
+              ? `Agression ${threatName} ! -100 pts volés !`
               : e.kind === 'vendor'
               ? 'Attention aux vendeuses !'
-              : e.kind === 'pothole'
-              ? 'Choc : Nid-de-poule !'
               : e.kind === 'roadwork'
               ? 'Choc : Zone de chantier !'
               : e.kind === 'roundabout'

@@ -224,4 +224,5 @@ export interface InputState {
   accelerate: boolean;
   brake: boolean;
   pointerSteerX: number | null;
+  tiltSteer: number | null;
 }

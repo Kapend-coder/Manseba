@@ -105,9 +105,11 @@ export function StartScreen({
       {/* Top Navigation Bar */}
       <header className="relative z-10 w-full max-w-6xl mx-auto px-4 sm:px-6 pt-4 pb-3 flex items-center justify-between gap-4 border-b border-white/10">
         <div className="flex items-center gap-3 shrink-0">
-          <div className="w-9 h-9 bg-[#FACC15] text-slate-950 font-display font-extrabold text-sm flex items-center justify-center rounded-sm shadow">
-            MS
-          </div>
+          <img
+            src="/icon-192.png"
+            alt="Icône Manseba"
+            className="w-10 h-10 rounded-md object-cover border border-[#FACC15]/75 shadow"
+          />
           <div className="leading-none">
             <div className="font-display text-sm sm:text-base font-extrabold tracking-tight text-white whitespace-nowrap">
               MANSEBA
@@ -610,7 +612,7 @@ export function StartScreen({
               onClick={() => onOpenSettings('about')}
               className="text-slate-300 hover:text-[#FACC15] underline underline-offset-2 transition-colors cursor-pointer"
             >
-              Conçu par Smart Solution · Arsène KAPEND (Kolwezi)
+              Conçu par Smart Solution · Arsène KAPEND &amp; MUJING IRUNG Reagan (Kolwezi)
             </button>
           </div>
         </div>

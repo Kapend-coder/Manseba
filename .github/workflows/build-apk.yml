@@ -41,14 +41,15 @@ jobs:
           npm install --legacy-peer-deps
           npm run build
 
-      - name: Générer le projet Android Capacitor
+      - name: Générer le projet Android Capacitor & Icône APK
         env:
           CAPACITOR_TELEMETRY: "false"
         run: |
-          npm install --no-save --legacy-peer-deps @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7
+          npm install --no-save --legacy-peer-deps @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7 @capacitor/assets@4
           if [ ! -d "android" ]; then
             npx cap add android
           fi
+          npx @capacitor/assets generate --android --iconBackgroundColor "#080b10" --splashBackgroundColor "#080b10"
           npx cap sync android
           echo "sdk.dir=$ANDROID_HOME" > android/local.properties
           chmod +x android/gradlew
