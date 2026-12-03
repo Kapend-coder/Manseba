@@ -1,0 +1,8 @@
+{
+  "appId": "com.smartsolution.manseba",
+  "appName": "Manseba",
+  "webDir": "dist",
+  "android": {
+    "backgroundColor": "#080b10"
+  }
+}

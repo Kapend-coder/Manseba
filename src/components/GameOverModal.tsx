@@ -1,0 +1,177 @@
+import { AlertOctagon, Clock, Fuel, Home, RotateCcw, Trophy } from 'lucide-react';
+import { DIFFICULTIES, ROUTES, VEHICLES } from '../game/constants';
+import { GameOverReason, GameOverSummary, LeaderboardEntry } from '../game/types';
+
+interface GameOverModalProps {
+  summary: GameOverSummary;
+  leaderboard: LeaderboardEntry[];
+  onReplay: () => void;
+  onBackToMenu: () => void;
+}
+
+const REASON_META: Record<
+  GameOverReason,
+  { title: string; subtitle: string; colorClass: string }
+> = {
+  fuel: {
+    title: 'Panne sèche !',
+    subtitle: 'Votre réservoir de carburant est vide. Attrapez les jerricans verts en route.',
+    colorClass: 'text-rose-400',
+  },
+  collision: {
+    title: 'Véhicule immobilisé !',
+    subtitle: 'Trop de chocs avec le trafic, les vendeuses ou les nids-de-poule.',
+    colorClass: 'text-amber-400',
+  },
+  time: {
+    title: 'Fin du chrono !',
+    subtitle: 'Le temps imparti est écoulé avant le prochain point de passage.',
+    colorClass: 'text-sky-400',
+  },
+};
+
+export function GameOverModal({
+  summary,
+  leaderboard,
+  onReplay,
+  onBackToMenu,
+}: GameOverModalProps) {
+  const meta = REASON_META[summary.reason];
+  const route = ROUTES[summary.routeId];
+  const vehicle = VEHICLES[summary.vehicleId];
+  const diff = DIFFICULTIES[summary.difficultyId];
+
+  return (
+    <div
+      className="fixed inset-0 z-40 bg-slate-950/88 flex items-center justify-center p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="gameover-title"
+    >
+      <div className="w-full max-w-md max-h-[92dvh] overflow-y-auto bg-[#161e2c] border border-slate-700 rounded-2xl p-5 sm:p-6 shadow-2xl flex flex-col gap-4">
+        {/* Header & Reason */}
+        <div className="text-center flex flex-col items-center gap-1.5">
+          <div className={`p-2.5 rounded-full bg-slate-800/90 ${meta.colorClass}`}>
+            {summary.reason === 'fuel' ? (
+              <Fuel className="w-6 h-6" />
+            ) : summary.reason === 'time' ? (
+              <Clock className="w-6 h-6" />
+            ) : (
+              <AlertOctagon className="w-6 h-6" />
+            )}
+          </div>
+          <div className="text-xs font-bold tracking-wide text-[#FACC15]">
+            Pilote : {summary.playerName}
+          </div>
+          <h2 id="gameover-title" className="font-display text-2xl sm:text-3xl font-extrabold text-white">
+            {meta.title}
+          </h2>
+          <p className="text-xs sm:text-sm text-slate-300 leading-snug">{meta.subtitle}</p>
+        </div>
+
+        {/* New Record Callout */}
+        {summary.isNewRecord && (
+          <div className="bg-amber-500/15 border border-amber-400/60 rounded-xl px-4 py-2 flex items-center justify-center gap-2 text-amber-300 font-display font-bold text-sm">
+            <Trophy className="w-4 h-4 shrink-0" />
+            <span>Nouveau record pour {summary.playerName} !</span>
+          </div>
+        )}
+
+        {/* Stats Grid */}
+        <div className="grid grid-cols-2 gap-2.5">
+          <div className="bg-[#111722] border border-slate-800 rounded-xl p-3">
+            <div className="text-xs text-slate-400">Score final</div>
+            <div className="font-mono-num text-xl sm:text-2xl font-bold text-white mt-0.5">
+              {summary.score.toLocaleString('fr-FR')}
+            </div>
+          </div>
+          <div className="bg-[#111722] border border-slate-800 rounded-xl p-3">
+            <div className="text-xs text-slate-400">Distance parcourue</div>
+            <div className="font-mono-num text-xl sm:text-2xl font-bold text-sky-300 mt-0.5">
+              {summary.distanceKm.toFixed(2)} km
+            </div>
+          </div>
+          <div className="bg-[#111722] border border-slate-800 rounded-xl p-3">
+            <div className="text-xs text-slate-400">Missions accomplies</div>
+            <div className="font-mono-num text-lg font-bold text-emerald-400 mt-0.5">
+              {summary.missionsCompleted}
+            </div>
+          </div>
+          <div className="bg-[#111722] border border-slate-800 rounded-xl p-3">
+            <div className="text-xs text-slate-400">{route.threatName} dispersés</div>
+            <div className="font-mono-num text-lg font-bold text-amber-300 mt-0.5">
+              {summary.troublemakersCleared}
+            </div>
+          </div>
+        </div>
+
+        {/* Local Top 5 Leaderboard */}
+        {leaderboard.length > 0 && (
+          <div className="bg-[#111722] border border-slate-800 rounded-xl p-3 flex flex-col gap-1.5">
+            <div className="text-xs font-bold text-slate-300 flex items-center justify-between pb-1 border-b border-slate-800">
+              <span className="flex items-center gap-1.5">
+                <Trophy className="w-3.5 h-3.5 text-[#FACC15]" />
+                Classement local (Top 5)
+              </span>
+              <span className="text-[11px] text-slate-500">Dist. · Score</span>
+            </div>
+            {leaderboard.map((entry, idx) => {
+              const isCurrentRun =
+                entry.playerName === summary.playerName && entry.score === summary.score;
+              return (
+                <div
+                  key={entry.id}
+                  className={`flex items-center justify-between text-xs px-2 py-1 rounded ${
+                    isCurrentRun ? 'bg-[#FACC15]/15 text-white' : 'text-slate-300'
+                  }`}
+                >
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span
+                      className={`font-mono-num font-bold w-4 ${
+                        idx === 0 ? 'text-[#FACC15]' : 'text-slate-500'
+                      }`}
+                    >
+                      {idx + 1}.
+                    </span>
+                    <span className="truncate font-semibold">{entry.playerName}</span>
+                  </div>
+                  <div className="flex items-center gap-3 shrink-0 font-mono-num">
+                    <span className="text-slate-400">{entry.distanceKm.toFixed(1)} km</span>
+                    <span className="font-bold text-[#FACC15]">
+                      {entry.score.toLocaleString('fr-FR')}
+                    </span>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Run Context */}
+        <div className="text-xs text-slate-400 text-center">
+          {route.name} · {vehicle.name} · {diff.name}
+        </div>
+
+        {/* Actions */}
+        <div className="flex flex-col sm:flex-row gap-2.5">
+          <button
+            type="button"
+            onClick={onReplay}
+            className="flex-1 min-h-[46px] py-3 px-4 rounded-xl bg-amber-500 hover:bg-amber-400 active:scale-[0.99] text-slate-950 font-display font-bold text-base flex items-center justify-center gap-2 transition-all cursor-pointer"
+          >
+            <RotateCcw className="w-4 h-4" />
+            Rejouer
+          </button>
+          <button
+            type="button"
+            onClick={onBackToMenu}
+            className="min-h-[46px] py-3 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold text-sm flex items-center justify-center gap-2 transition-colors cursor-pointer"
+          >
+            <Home className="w-4 h-4" />
+            Réglages
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
