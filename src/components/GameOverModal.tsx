@@ -48,22 +48,30 @@ export function GameOverModal({
       aria-modal="true"
       aria-labelledby="gameover-title"
     >
-      <div className="w-full max-w-md max-h-[92dvh] overflow-y-auto bg-[#161e2c] border border-slate-700 rounded-2xl p-5 sm:p-6 shadow-2xl flex flex-col gap-4">
+      <div className="w-full max-w-md max-h-[92dvh] overflow-y-auto ps4-panel border border-slate-600/80 rounded-2xl p-5 sm:p-6 flex flex-col gap-4">
         {/* Header & Reason */}
         <div className="text-center flex flex-col items-center gap-1.5">
-          <div className={`p-2.5 rounded-full bg-slate-800/90 ${meta.colorClass}`}>
-            {summary.reason === 'fuel' ? (
-              <Fuel className="w-6 h-6" />
-            ) : summary.reason === 'time' ? (
-              <Clock className="w-6 h-6" />
-            ) : (
-              <AlertOctagon className="w-6 h-6" />
-            )}
+          <div className="relative">
+            <img
+              src="/motard-avatar.png"
+              alt="Pilote"
+              referrerPolicy="no-referrer"
+              className="w-14 h-14 rounded-xl object-cover border-2 border-[#FACC15]/80 shadow-lg"
+            />
+            <div className={`absolute -bottom-1 -right-1 p-1 rounded-full bg-slate-900 border border-slate-700 ${meta.colorClass}`}>
+              {summary.reason === 'fuel' ? (
+                <Fuel className="w-3.5 h-3.5" />
+              ) : summary.reason === 'time' ? (
+                <Clock className="w-3.5 h-3.5" />
+              ) : (
+                <AlertOctagon className="w-3.5 h-3.5" />
+              )}
+            </div>
           </div>
-          <div className="text-xs font-bold tracking-wide text-[#FACC15]">
-            Pilote : {summary.playerName}
+          <div className="text-xs font-bold tracking-wide text-[#FACC15] mt-1">
+            Pilote : {summary.playerName || 'Anonyme'}
           </div>
-          <h2 id="gameover-title" className="font-display text-2xl sm:text-3xl font-extrabold text-white">
+          <h2 id="gameover-title" className="gta-title-3d text-2xl sm:text-3xl text-white">
             {meta.title}
           </h2>
           <p className="text-xs sm:text-sm text-slate-300 leading-snug">{meta.subtitle}</p>
@@ -71,9 +79,9 @@ export function GameOverModal({
 
         {/* New Record Callout */}
         {summary.isNewRecord && (
-          <div className="bg-amber-500/15 border border-amber-400/60 rounded-xl px-4 py-2 flex items-center justify-center gap-2 text-amber-300 font-display font-bold text-sm">
+          <div className="bg-amber-500/15 border border-amber-400/60 rounded-xl px-4 py-2 flex items-center justify-center gap-2 text-amber-300 gta-badge-3d text-sm">
             <Trophy className="w-4 h-4 shrink-0" />
-            <span>Nouveau record pour {summary.playerName} !</span>
+            <span>Nouveau record pour {summary.playerName || 'Pilote'} !</span>
           </div>
         )}
 

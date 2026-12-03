@@ -82,6 +82,7 @@ export class KatangaScene3D {
   private particleGroup = new THREE.Group();
   private envRT: THREE.WebGLRenderTarget;
   private wheelSpin = 0;
+  private roadMeters = 0;
   private contextLost = false;
   private container: HTMLElement;
 
@@ -378,14 +379,15 @@ export class KatangaScene3D {
       this.scene.add(this.playerMesh);
     }
 
-    // Scroll road & laterite UV textures smoothly with real distance
-    const roadScroll = (sim.distanceKm * 18.5) % 1;
-    this.textures.asphaltMap.offset.y = -roadScroll;
-    this.textures.asphaltBump.offset.y = -(sim.distanceKm * 33) % 1;
-    this.textures.lateriteMap.offset.y = -(sim.distanceKm * 37) % 1;
+    // Scroll road & laterite UV textures locked cleanly to ground speed (roadLengthM = 250)
+    const groundMetersDelta = sim.speedKmh * 3.1 * Z_SCALE * safeDt;
+    this.roadMeters += groundMetersDelta;
+    this.textures.asphaltMap.offset.y = -(this.roadMeters / (250 / 9)) % 1;
+    this.textures.asphaltBump.offset.y = -(this.roadMeters / (250 / 16)) % 1;
+    this.textures.lateriteMap.offset.y = -(this.roadMeters / (250 / 18)) % 1;
 
-    // Spin wheels proportionally to speed
-    this.wheelSpin += (sim.speedKmh * 0.22) * safeDt;
+    // Spin wheels proportionally to ground meters traveled (r ≈ 0.36m)
+    this.wheelSpin += groundMetersDelta / 0.36;
 
     // Update Player 3D transform & blink on invulnerability
     const px = toWorldX(sim.playerX);
@@ -529,10 +531,12 @@ export class KatangaScene3D {
       _targetLookAt.set(playerWorldX * 0.35, 0.4, -12);
       targetFov = 54;
     } else {
-      // Classic GTA 3rd-person Chase Camera
-      _targetCamPos.set(playerWorldX * 0.84 + shakeX, 3.35 + shakeY, 6.2);
-      _targetLookAt.set(playerWorldX * 0.65, 1.15, -20);
-      targetFov = 60 + Math.max(0, (sim.speedKmh - 75) * 0.12);
+      // Classic GTA 3rd-person Chase Camera (framed closer & lower for Moto so bike + rider shine)
+      const camH = sim.vehicleId === 'moto' ? 2.65 : 3.25;
+      const camZ = sim.vehicleId === 'moto' ? 4.95 : 5.9;
+      _targetCamPos.set(playerWorldX * 0.85 + shakeX, camH + shakeY, camZ);
+      _targetLookAt.set(playerWorldX * 0.65, 1.15, -18);
+      targetFov = 58 + Math.max(0, (sim.speedKmh - 50) * 0.14);
     }
 
     const dampFactor = 1 - Math.exp(-8.5 * Math.max(0.001, dt));
@@ -541,7 +545,7 @@ export class KatangaScene3D {
     this.camera.lookAt(_currentLookAt);
 
     if (mode === 'chase') {
-      this.camera.rotation.z += -sim.playerTilt * 0.18;
+      this.camera.rotation.z += -sim.playerTilt * 0.14;
     }
 
     const nextFov = THREE.MathUtils.damp(this.camera.fov, targetFov, 5, Math.max(0.001, dt));

@@ -91,6 +91,7 @@ export default function App() {
   const activePointerIdRef = useRef<number | null>(null);
   const gyroRawAngleRef = useRef<number>(0);
   const gyroZeroOffsetRef = useRef<number>(0);
+  const smoothedTiltRef = useRef<number>(0);
 
   const inputRef = useRef<InputState>({
     left: false,
@@ -173,15 +174,16 @@ export default function App() {
       void requestGyroPermissionIfNeeded();
     }
     gyroZeroOffsetRef.current = 0;
+    smoothedTiltRef.current = 0;
     resetInputs();
     setGameOverSummary(null);
     setSettingsModalTab(null);
 
-    const activePilot = playerName.trim() || 'Mutombo';
+    const activePilot = playerName.trim();
     if (activePilot !== playerName) {
       setPlayerName(activePilot);
-      savePlayerName(activePilot);
     }
+    savePlayerName(activePilot);
 
     const sim = createSimulation(
       activePilot,
@@ -507,18 +509,25 @@ export default function App() {
 
       gyroRawAngleRef.current = rawTilt;
       const delta = rawTilt - gyroZeroOffsetRef.current;
-      const deadzone = 4.0;
-      let steer = 0;
+      const deadzone = 5.5;
+      let targetSteer = 0;
       if (Math.abs(delta) > deadzone) {
         const effective = Math.sign(delta) * (Math.abs(delta) - deadzone);
-        steer = Math.max(-1, Math.min(1, effective / 20));
+        const norm = Math.max(-1, Math.min(1, effective / 28));
+        // Gentle progressive curve for fine lane control without jerky snapping
+        targetSteer = Math.sign(norm) * Math.pow(Math.abs(norm), 1.35);
       }
-      inputRef.current.tiltSteer = steer;
+      smoothedTiltRef.current += (targetSteer - smoothedTiltRef.current) * 0.18;
+      if (Math.abs(smoothedTiltRef.current) < 0.015 && targetSteer === 0) {
+        smoothedTiltRef.current = 0;
+      }
+      inputRef.current.tiltSteer = smoothedTiltRef.current;
     };
 
     window.addEventListener('deviceorientation', handleDeviceOrientation);
     return () => {
       window.removeEventListener('deviceorientation', handleDeviceOrientation);
+      smoothedTiltRef.current = 0;
       inputRef.current.tiltSteer = null;
     };
   }, [gameState, gyroEnabled]);

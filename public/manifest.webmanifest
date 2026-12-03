@@ -1,7 +1,7 @@
 {
   "name": "Manseba — Lubumbashi & Kolwezi",
   "short_name": "Manseba",
-  "description": "Jeu de course et d'action 3D en vue GTA dans les rues de Lubumbashi et Kolwezi.",
+  "description": "Jeu de course et d'action réaliste dans les rues de Lubumbashi et Kolwezi.",
   "start_url": "/",
   "display": "standalone",
   "orientation": "any",

@@ -25,7 +25,7 @@ interface GameHudProps {
 }
 
 const CAMERA_LABEL: Record<CameraMode, string> = {
-  chase: 'Vue GTA',
+  chase: 'Poursuite',
   hood: 'Capot',
   aerial: 'Hélico',
 };
@@ -47,14 +47,23 @@ export function GameHud({
     <div className="w-full pointer-events-none select-none z-20 flex flex-col items-center">
       {/* Top HUD Bar (Solid rgba surface, zero backdrop-filter over active WebGL) */}
       <div className="w-full max-w-4xl px-2 sm:px-4 pt-2">
-        <div className="pointer-events-auto bg-[#0b0f16]/94 border border-white/15 rounded-lg px-2.5 sm:px-4 py-2 shadow-lg flex flex-wrap items-center justify-between gap-2 sm:gap-4">
-          {/* Pilot, Score & Record */}
-          <div className="flex items-center gap-3 sm:gap-4">
+        <div className="pointer-events-auto ps4-panel border border-white/20 rounded-lg px-2.5 sm:px-4 py-2 flex flex-wrap items-center justify-between gap-2 sm:gap-4">
+          {/* Pilot Cartoon Avatar, Score & Record */}
+          <div className="flex items-center gap-2.5 sm:gap-3.5">
+            <img
+              src="/motard-avatar.png"
+              alt="Pilote Motard"
+              referrerPolicy="no-referrer"
+              className="w-9 h-9 rounded-md object-cover border border-[#FACC15]/80 shrink-0"
+            />
             <div className="min-w-0">
               <div className="text-[10px] text-slate-400 leading-none truncate max-w-[110px]">
-                <span className="text-[#FACC15] font-semibold">{hud.playerName}</span> · Score
+                <span className="text-[#FACC15] font-semibold">
+                  {hud.playerName || 'Pilote'}
+                </span>{' '}
+                · Score
               </div>
-              <div className="font-mono-num text-sm sm:text-lg font-bold text-white leading-tight">
+              <div className="gta-badge-3d font-mono-num text-sm sm:text-lg text-white leading-tight">
                 {hud.score.toLocaleString('fr-FR')}
               </div>
             </div>
@@ -135,8 +144,8 @@ export function GameHud({
             <button
               type="button"
               onClick={onCycleCamera}
-              aria-label="Changer de vue 3D"
-              title="Changer de vue 3D (touche C)"
+              aria-label="Changer de caméra"
+              title="Changer de caméra (touche C)"
               className="h-9 sm:h-10 px-2.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-100 flex items-center gap-1.5 text-[11px] font-semibold transition-colors whitespace-nowrap cursor-pointer"
             >
               <Camera className="w-3.5 h-3.5 text-[#FACC15]" />
@@ -203,7 +212,7 @@ export function GameHud({
 
       {/* Mission Accomplished Banner */}
       {hud.missionBannerText && (
-        <div className="mt-1.5 px-4 py-1.5 rounded bg-emerald-950/95 border border-emerald-400 text-emerald-100 text-xs sm:text-sm font-display font-bold shadow-lg">
+        <div className="mt-1.5 px-4 py-1.5 rounded bg-emerald-950/95 border border-emerald-400 text-emerald-100 text-xs sm:text-sm gta-badge-3d shadow-lg">
           {hud.missionBannerText}
         </div>
       )}

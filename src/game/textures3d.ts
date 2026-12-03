@@ -512,7 +512,7 @@ export function createReflectiveVestTexture(
   ctx.fillText('WEWA · RDC', 128, 104);
 
   // Player Name printed in bold across the back of the reflective vest!
-  const cleanName = (pilotName.trim() || 'MUTOMBO').toUpperCase().slice(0, 14);
+  const cleanName = (pilotName.trim() || 'WEWA').toUpperCase().slice(0, 14);
   const fontSize = cleanName.length > 10 ? 28 : cleanName.length > 7 ? 34 : 42;
   ctx.fillStyle = '#0F172A';
   ctx.font = `900 ${fontSize}px sans-serif`;
@@ -521,6 +521,100 @@ export function createReflectiveVestTexture(
   // Thin blue DRC underline
   ctx.fillStyle = '#1D4ED8';
   ctx.fillRect(46, 166, 164, 7);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = Math.max(1, Math.min(8, maxAnisotropy));
+  tex.needsUpdate = true;
+  return tex;
+}
+
+export function createCartoonFaceTexture(maxAnisotropy = 4): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d')!;
+
+  // Warm rich brown cartoon skin tone
+  ctx.fillStyle = '#7C4A2D';
+  ctx.fillRect(0, 0, 256, 256);
+
+  // Subtle cheek shading
+  const cheekGrad = ctx.createRadialGradient(128, 136, 20, 128, 136, 118);
+  cheekGrad.addColorStop(0, 'rgba(217, 138, 92, 0.35)');
+  cheekGrad.addColorStop(1, 'rgba(67, 36, 18, 0.45)');
+  ctx.fillStyle = cheekGrad;
+  ctx.fillRect(0, 0, 256, 256);
+
+  // Short dark curly hair / forehead edge
+  ctx.fillStyle = '#111827';
+  ctx.fillRect(0, 0, 256, 56);
+  for (let x = 24; x <= 232; x += 22) {
+    ctx.beginPath();
+    ctx.arc(x, 56, 12, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Expressive cartoon eyebrows
+  ctx.strokeStyle = '#111827';
+  ctx.lineWidth = 8;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(68, 92);
+  ctx.quadraticCurveTo(88, 82, 108, 90);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(148, 90);
+  ctx.quadraticCurveTo(168, 82, 188, 92);
+  ctx.stroke();
+
+  // Large expressive cartoon eyes
+  [88, 168].forEach((ex) => {
+    ctx.fillStyle = '#FFFFFF';
+    ctx.beginPath();
+    ctx.ellipse(ex, 114, 17, 13, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = '#29150B';
+    ctx.beginPath();
+    ctx.arc(ex, 114, 9, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = '#000000';
+    ctx.beginPath();
+    ctx.arc(ex, 114, 4.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = '#FFFFFF';
+    ctx.beginPath();
+    ctx.arc(ex - 3, 110, 3, 0, Math.PI * 2);
+    ctx.fill();
+  });
+
+  // Warm nose shadow
+  ctx.fillStyle = '#5C341E';
+  ctx.beginPath();
+  ctx.ellipse(128, 144, 14, 9, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Bright friendly cartoon smile
+  ctx.fillStyle = '#FFFFFF';
+  ctx.beginPath();
+  ctx.moveTo(92, 170);
+  ctx.quadraticCurveTo(128, 198, 164, 170);
+  ctx.quadraticCurveTo(128, 178, 92, 170);
+  ctx.fill();
+
+  ctx.strokeStyle = '#3B1E10';
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.moveTo(90, 170);
+  ctx.quadraticCurveTo(128, 199, 166, 170);
+  ctx.stroke();
+
+  // Helmet chin strap across jaw
+  ctx.fillStyle = '#0F172A';
+  ctx.fillRect(0, 214, 256, 14);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;

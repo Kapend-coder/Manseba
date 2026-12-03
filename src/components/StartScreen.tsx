@@ -81,7 +81,7 @@ export function StartScreen({
   const currentMission = MISSIONS[selectedMission];
   const currentVehicle = VEHICLES[selectedVehicle];
   const currentDiff = DIFFICULTIES[selectedDifficulty];
-  const displayPilot = playerName.trim() || 'Mutombo';
+  const displayPilot = playerName.trim();
 
   return (
     <div className="min-h-screen bg-[#080b10] text-slate-100 relative flex flex-col overflow-x-hidden">
@@ -90,7 +90,7 @@ export function StartScreen({
         {!heroError ? (
           <img
             src={HERO_RACE_BANNER_URL}
-            alt="Rues de Lubumbashi et Kolwezi en 3D"
+            alt="Rues de Lubumbashi et Kolwezi"
             referrerPolicy="no-referrer"
             onError={() => setHeroError(true)}
             className="w-full h-full object-cover object-center opacity-50"
@@ -111,11 +111,11 @@ export function StartScreen({
             className="w-10 h-10 rounded-md object-cover border border-[#FACC15]/75 shadow"
           />
           <div className="leading-none">
-            <div className="font-display text-sm sm:text-base font-extrabold tracking-tight text-white whitespace-nowrap">
+            <div className="gta-badge-3d text-base sm:text-lg tracking-wider text-white whitespace-nowrap">
               MANSEBA
             </div>
             <div className="text-[10px] text-slate-400 tracking-wide mt-0.5 whitespace-nowrap">
-              LUBUMBASHI &amp; KOLWEZI · 3D
+              Lubumbashi · Kolwezi
             </div>
           </div>
         </div>
@@ -214,13 +214,13 @@ export function StartScreen({
           {/* Left Hero Title + City / Missions / Garage / Leaderboard */}
           <div className="lg:col-span-7 flex flex-col gap-4">
             <div>
-              <h1 className="font-display text-4xl sm:text-6xl font-extrabold tracking-tight leading-none text-white">
-                MANSEBA <span className="text-[#FACC15]">3D</span>
-                <span className="inline-block w-3 h-3 bg-[#EA580C] ml-1.5 align-baseline" />
+              <h1 className="gta-title-3d text-4xl sm:text-6xl leading-none text-white">
+                MANSEBA <span className="text-[#FACC15]">TWENDE</span>
+                <span className="inline-block w-3 h-3 bg-[#EA580C] ml-2 align-baseline" />
               </h1>
               <p className="mt-2.5 text-sm sm:text-base text-slate-200 max-w-xl leading-snug">
-                Vues réalistes 3D comme dans GTA : choisissez les rues de Lubumbashi (Kuluna) ou de
-                Kolwezi (Biongozis) et enchaînez les missions.
+                Course réaliste façon console : choisissez les rues de Lubumbashi
+                (Kuluna) ou de Kolwezi (Biongozis) et enchaînez les missions.
               </p>
             </div>
 
@@ -400,7 +400,10 @@ export function StartScreen({
                 {leaderboard.length === 0 ? (
                   <p className="text-sm text-slate-400 py-4 text-center">
                     Aucune course enregistrée pour le moment. Lance une partie pour inscrire{' '}
-                    <span className="text-[#FACC15] font-semibold">{displayPilot}</span> !
+                    <span className="text-[#FACC15] font-semibold">
+                      {displayPilot || 'ton pseudo'}
+                    </span>{' '}
+                    !
                   </p>
                 ) : (
                   <div className="flex flex-col gap-1.5">
@@ -437,15 +440,15 @@ export function StartScreen({
             )}
           </div>
 
-          {/* Right Floating "BRIEFING 3D" Card */}
+          {/* Right Floating "BRIEFING" Card */}
           <div className="lg:col-span-5 flex flex-col gap-3 lg:mt-4">
-            <div className="bg-[#0b0f16]/92 border border-white/20 p-5 flex flex-col gap-3.5">
+            <div className="ps4-panel border border-white/20 p-5 flex flex-col gap-3.5">
               <div className="flex items-center justify-between border-b border-white/10 pb-3">
                 <div>
                   <div className="text-[11px] font-bold tracking-wider text-[#FACC15]">
-                    COURSE 3D · {currentRoute.cityLabel.toUpperCase()}
+                    COURSE · {currentRoute.cityLabel.toUpperCase()}
                   </div>
-                  <div className="font-display text-2xl font-extrabold text-white mt-0.5">
+                  <div className="gta-title-3d text-2xl sm:text-3xl text-white mt-0.5">
                     {currentRoute.shortTitle}
                   </div>
                 </div>
@@ -484,7 +487,7 @@ export function StartScreen({
                     className="w-12 h-12 object-cover border border-white/15 bg-[#1e2430]"
                   />
                   <div>
-                    <div className="text-xs text-slate-400">Véhicule 3D prêt</div>
+                    <div className="text-xs text-slate-400">Véhicule prêt</div>
                     <div className="font-display font-bold text-sm text-white">
                       {currentVehicle.name}
                     </div>
@@ -533,29 +536,37 @@ export function StartScreen({
         <div className="flex flex-col gap-2 pt-1 pb-2">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-stretch">
             <div className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-3 gap-3">
-              {/* Editable Pilot Name */}
-              <label className="p-3 bg-[#0d1118]/90 border border-white/20 focus-within:border-[#FACC15] transition-colors flex flex-col justify-between gap-1 cursor-text">
-                <span className="text-[11px] text-slate-400 flex items-center gap-1.5">
-                  <User className="w-3.5 h-3.5 text-[#FACC15]" />
-                  Nom du joueur (Gilet Wewa)
-                </span>
-                <input
-                  type="text"
-                  value={playerName}
-                  maxLength={18}
-                  onChange={(e) => onChangePlayerName(e.target.value)}
-                  placeholder="Ex. Mutombo, Arsène..."
-                  aria-label="Nom du joueur"
-                  className="w-full bg-transparent font-display font-bold text-base text-white placeholder:text-slate-500 focus:outline-none border-b border-white/15 focus:border-[#FACC15] pb-0.5"
+              {/* Editable Pilot Name with Cartoon Motard Avatar & NO Default Name */}
+              <label className="ps4-panel p-3 border border-white/20 focus-within:border-[#FACC15] transition-colors flex items-center gap-3 cursor-text">
+                <img
+                  src="/motard-avatar.png"
+                  alt="Motard Wewa"
+                  referrerPolicy="no-referrer"
+                  className="w-11 h-11 rounded-md object-cover border border-[#FACC15]/70 shrink-0"
                 />
+                <div className="min-w-0 flex-1 flex flex-col gap-1">
+                  <span className="text-[11px] text-slate-400 flex items-center gap-1.5">
+                    <User className="w-3 h-3 text-[#FACC15]" />
+                    Nom du joueur
+                  </span>
+                  <input
+                    type="text"
+                    value={playerName}
+                    maxLength={18}
+                    onChange={(e) => onChangePlayerName(e.target.value)}
+                    placeholder="Ex. Mwant"
+                    aria-label="Nom du joueur"
+                    className="w-full bg-transparent font-display text-base text-white placeholder:text-slate-500 focus:outline-none border-b border-white/15 focus:border-[#FACC15] pb-0.5"
+                  />
+                </div>
               </label>
 
               <button
                 type="button"
                 onClick={() => setActiveTab('missions')}
-                className="text-left p-3.5 bg-[#0d1118]/90 border border-amber-500/45 hover:border-amber-400 transition-colors cursor-pointer"
+                className="text-left p-3.5 ps4-panel border border-amber-500/45 hover:border-amber-400 transition-colors cursor-pointer"
               >
-                <div className="font-display font-bold text-sm text-white">Missions</div>
+                <div className="gta-badge-3d text-sm text-white">Missions</div>
                 <div className="text-xs text-slate-400 mt-0.5 truncate">
                   {currentMission.shortTitle}
                 </div>
@@ -564,9 +575,9 @@ export function StartScreen({
               <button
                 type="button"
                 onClick={() => setActiveTab('classement')}
-                className="text-left p-3.5 bg-[#0d1118]/90 border border-emerald-500/45 hover:border-emerald-400 flex flex-col justify-center cursor-pointer transition-colors"
+                className="text-left p-3.5 ps4-panel border border-emerald-500/45 hover:border-emerald-400 flex flex-col justify-center cursor-pointer transition-colors"
               >
-                <div className="font-display font-bold text-sm text-white flex items-center gap-1.5">
+                <div className="gta-badge-3d text-sm text-white flex items-center gap-1.5">
                   <Trophy className="w-4 h-4 text-[#FACC15]" />
                   <span className="font-mono-num">{highScore.toLocaleString('fr-FR')}</span>
                 </div>
@@ -577,22 +588,28 @@ export function StartScreen({
             <button
               type="button"
               onClick={onStart}
-              className="lg:col-span-5 min-h-[68px] px-6 py-4 bg-[#FACC15] hover:bg-[#fde047] active:scale-[0.99] text-slate-950 flex items-center justify-between gap-4 shadow-xl shadow-yellow-500/20 transition-all cursor-pointer"
+              className="lg:col-span-5 min-h-[68px] px-6 py-4 bg-[#FACC15] hover:bg-[#fde047] active:scale-[0.99] text-slate-950 flex items-center justify-between gap-4 shadow-xl shadow-yellow-500/20 border-b-4 border-amber-600 transition-all cursor-pointer"
             >
               <div className="flex items-center gap-3">
                 <ArrowRight className="w-6 h-6 stroke-[2.75]" />
                 <div className="text-left leading-none">
-                  <div className="font-display text-2xl sm:text-3xl font-extrabold tracking-tight">
+                  <div className="font-display text-2xl sm:text-3xl tracking-wide drop-shadow-sm">
                     TWENDE !
                   </div>
                   <div className="text-[11px] font-bold tracking-wider mt-1">
-                    LANCER LA COURSE 3D
+                    LANCER LA COURSE
                   </div>
                 </div>
               </div>
-              <span className="text-xs font-bold px-2.5 py-1 bg-slate-950 text-[#FACC15] max-w-[110px] truncate">
-                {displayPilot}
-              </span>
+              {displayPilot ? (
+                <span className="text-xs font-bold px-2.5 py-1 bg-slate-950 text-[#FACC15] max-w-[115px] truncate">
+                  {displayPilot}
+                </span>
+              ) : (
+                <span className="text-xs font-bold px-2.5 py-1 bg-slate-950/15 text-slate-950">
+                  JOUER
+                </span>
+              )}
             </button>
           </div>
 
@@ -600,7 +617,11 @@ export function StartScreen({
             <div className="flex items-center gap-2">
               <span className="text-[#FACC15]">◆</span>
               <span>
-                <strong className="text-slate-200">{displayPilot}</strong> ·{' '}
+                {displayPilot ? (
+                  <>
+                    <strong className="text-slate-200">{displayPilot}</strong> ·{' '}
+                  </>
+                ) : null}
                 {currentRoute.cityLabel} ·{' '}
                 {highScore > 0
                   ? `record local à battre : ${highScore.toLocaleString('fr-FR')} pts.`

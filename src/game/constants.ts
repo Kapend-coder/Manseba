@@ -26,7 +26,7 @@ export const MUSIC_STORAGE_KEY = 'manseba_music_enabled_v1';
 
 export const DEVELOPER_INFO = {
   appName: 'Manseba — Lubumbashi & Kolwezi',
-  version: '3.2 · Édition 3D GTA & Android',
+  version: '3.2 · Édition Console & Android',
   studioName: 'Smart Solution',
   developerName: 'Arsène KAPEND A KALEND',
   role: 'Ingénieur & Développeur de Solutions Logicielles Indépendantes',
@@ -53,7 +53,7 @@ export const DEVELOPER_INFO = {
     'Assistance Directe WhatsApp au +243 977 811 446',
   ],
   description:
-    'Jeu d’action et de course 3D en vue réaliste type GTA conçu par Smart Solution (Arsène KAPEND A KALEND & MUJING IRUNG Reagan), 100 % local et hors-ligne. Choisissez les rues de Lubumbashi ou de Kolwezi, protégez les vendeuses de légumes et neutralisez les Kuluna et Biongozis au fil des missions.',
+    'Jeu d’action et de course réaliste conçu par Smart Solution (Arsène KAPEND A KALEND & MUJING IRUNG Reagan), 100 % local et hors-ligne. Choisissez les rues de Lubumbashi ou de Kolwezi, protégez les vendeuses de légumes et neutralisez les Kuluna et Biongozis au fil des missions.',
 };
 
 export const ROUTES: Record<RouteId, RouteConfig> = {
@@ -78,11 +78,11 @@ export const ROUTES: Record<RouteId, RouteConfig> = {
       'Avenue du Golf',
       'Route de Luano',
     ],
-    baseSpeedKmh: 76,
-    maxSpeedKmh: 148,
-    speedRampPerKm: 4.8,
-    trafficDensity: 1.15,
-    obstacleFrequency: 1.05,
+    baseSpeedKmh: 46,
+    maxSpeedKmh: 96,
+    speedRampPerKm: 2.4,
+    trafficDensity: 1.1,
+    obstacleFrequency: 1.0,
     initialTimeSec: 85,
     checkpointIntervalKm: 1.3,
     checkpointBonusSec: 28,
@@ -109,11 +109,11 @@ export const ROUTES: Record<RouteId, RouteConfig> = {
       'Site Minier de Kamoto',
       'Avenue du Cuivre',
     ],
-    baseSpeedKmh: 82,
-    maxSpeedKmh: 168,
-    speedRampPerKm: 5.8,
-    trafficDensity: 1.02,
-    obstacleFrequency: 1.12,
+    baseSpeedKmh: 50,
+    maxSpeedKmh: 106,
+    speedRampPerKm: 2.8,
+    trafficDensity: 0.98,
+    obstacleFrequency: 1.05,
     initialTimeSec: 90,
     checkpointIntervalKm: 1.5,
     checkpointBonusSec: 28,
@@ -183,9 +183,9 @@ export const MISSIONS: Record<MissionId, MissionConfig> = {
     shortTitle: 'Mode Libre',
     descriptionByCity: {
       lubumbashi:
-        'Circulation libre dans Lubumbashi pour explorer en 3D et battre le record.',
+        'Circulation libre dans Lubumbashi pour explorer la ville et battre le record.',
       kolwezi:
-        'Circulation libre dans Kolwezi pour explorer en 3D et battre le record.',
+        'Circulation libre dans Kolwezi pour explorer la ville et battre le record.',
     },
     rewardScore: 0,
     targetPrimary: 0,
@@ -208,7 +208,7 @@ export const VEHICLES: Record<VehicleId, VehicleConfig> = {
       'Taxi aux couleurs jaune et bleu du pays : tenue de route saine, bandes réfléchissantes et consommation maîtrisée.',
     width: 44,
     height: 84,
-    steerSpeed: 295,
+    steerSpeed: 215,
     speedBonus: 1.0,
     maxHealth: 6,
     fuelEfficiency: 0.9,
@@ -227,8 +227,8 @@ export const VEHICLES: Record<VehicleId, VehicleConfig> = {
       'Moto bleu et jaune avec motard portant un gilet réfléchissant floqué de votre nom dans le dos ! Agile et endurante.',
     width: 32,
     height: 66,
-    steerSpeed: 385,
-    speedBonus: 1.12,
+    steerSpeed: 245,
+    speedBonus: 1.04,
     maxHealth: 5,
     fuelEfficiency: 0.72,
     ratingSpeed: 5,
@@ -246,8 +246,8 @@ export const VEHICLES: Record<VehicleId, VehicleConfig> = {
       'Châssis 4x4 bleu et jaune renforcé pour la latérite minière, les nids-de-poule et les chocs, mais direction plus lourde.',
     width: 50,
     height: 90,
-    steerSpeed: 245,
-    speedBonus: 0.96,
+    steerSpeed: 185,
+    speedBonus: 0.94,
     maxHealth: 8,
     fuelEfficiency: 1.0,
     ratingSpeed: 3,
@@ -320,16 +320,21 @@ export function getSavedPlayerName(): string {
   try {
     const raw = window.localStorage.getItem(PLAYER_NAME_STORAGE_KEY);
     const trimmed = raw?.trim();
-    return trimmed && trimmed.length > 0 ? trimmed.slice(0, 18) : 'Mutombo';
+    if (!trimmed || trimmed === 'Mutombo') return '';
+    return trimmed.slice(0, 18);
   } catch {
-    return 'Mutombo';
+    return '';
   }
 }
 
 export function savePlayerName(name: string): void {
   try {
-    const clean = name.trim().slice(0, 18) || 'Mutombo';
-    window.localStorage.setItem(PLAYER_NAME_STORAGE_KEY, clean);
+    const clean = name.trim().slice(0, 18);
+    if (clean) {
+      window.localStorage.setItem(PLAYER_NAME_STORAGE_KEY, clean);
+    } else {
+      window.localStorage.removeItem(PLAYER_NAME_STORAGE_KEY);
+    }
   } catch {
     // Ignore
   }

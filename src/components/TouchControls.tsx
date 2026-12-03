@@ -171,7 +171,7 @@ export function TouchControls({
       </div>
 
       <p className="hidden md:block text-center text-[11px] text-slate-400 mt-1.5">
-        Clavier : Flèches ou Q/D diriger · Haut/W/Z accélérer · Bas/S ralentir · E sirène · C vue 3D · Sur mobile : inclinez le téléphone à gauche/droite
+        Clavier : Flèches ou Q/D diriger · Haut/W/Z accélérer · Bas/S ralentir · E sirène · C caméra · Sur mobile : inclinez le téléphone à gauche/droite
       </p>
     </div>
   );

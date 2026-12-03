@@ -20,10 +20,10 @@ export function PauseModal({
       aria-modal="true"
       aria-labelledby="pause-title"
     >
-      <div className="w-full max-w-sm bg-[#161e2c] border border-slate-700 rounded-2xl p-6 shadow-2xl flex flex-col gap-5">
+      <div className="w-full max-w-sm ps4-panel border border-slate-600/80 rounded-2xl p-6 flex flex-col gap-5">
         <div className="text-center">
-          <h2 id="pause-title" className="font-display text-2xl font-extrabold text-white">
-            Course en pause
+          <h2 id="pause-title" className="gta-title-3d text-2xl sm:text-3xl text-white">
+            PAUSE
           </h2>
           <p className="text-sm text-slate-300 mt-1">
             Reprenez la route quand vous êtes prêt.

@@ -239,11 +239,11 @@ export function SettingsAboutModal({
 
               {/* Controls Summary */}
               <div className="p-4 rounded-md bg-[#121823] border border-slate-800 text-xs text-slate-300 flex flex-col gap-2">
-                <div className="font-display font-bold text-sm text-white">Commandes 3D</div>
+                <div className="font-display font-bold text-sm text-white">Commandes</div>
                 <p>
                   Clavier : Flèches Gauche/Droite ou Q/D pour diriger · Flèche Haut/W/Z pour
                   accélérer · Flèche Bas/S pour ralentir · Touche E (ou Maj) pour la Sirène
-                  anti-Kuluna / anti-Biongozis · Touche C pour changer de vue 3D GTA · Espace/P
+                  anti-Kuluna / anti-Biongozis · Touche C pour changer de caméra · Espace/P
                   pour pause.
                 </p>
                 <p>

@@ -122,7 +122,7 @@ export function createSimulation(
   const secondAvenue = route.landmarks[1 % route.landmarks.length];
 
   const sim: GameSimulation = {
-    playerName: playerName.trim() || 'Mutombo',
+    playerName: playerName.trim(),
     routeId,
     vehicleId,
     difficultyId,
@@ -580,27 +580,27 @@ function spawnTraffic(sim: GameSimulation): void {
   let kind: EntityKind = 'traffic_sedan';
   let width = 42;
   let height = 78;
-  let speedKmh = 46 + Math.random() * 20;
+  let speedKmh = 26 + Math.random() * 10;
   let color = '#F8FAFC';
 
   if (sim.routeId === 'kolwezi' && roll < 0.34) {
     kind = 'traffic_truck';
     width = 56;
     height = 128;
-    speedKmh = 36 + Math.random() * 14;
+    speedKmh = 18 + Math.random() * 8;
     color = '#C2410C';
     pushAlert(sim, 'Camion minier devant !', 'info', 1.6);
   } else if (roll < 0.56) {
     kind = 'traffic_hiace';
     width = 46;
     height = 88;
-    speedKmh = 44 + Math.random() * 18;
+    speedKmh = 24 + Math.random() * 10;
     color = '#FACC15';
   } else if (roll < 0.78) {
     kind = 'traffic_moto';
     width = 30;
     height = 60;
-    speedKmh = 58 + Math.random() * 22;
+    speedKmh = 30 + Math.random() * 10;
     color = '#2563EB';
   } else {
     // DRC national & city transport colors: Jaune (#FACC15), Bleu (#1D4ED8), plus white/silver
@@ -957,12 +957,12 @@ export function stepSimulation(
     route.maxSpeedKmh,
     route.baseSpeedKmh + sim.distanceKm * route.speedRampPerKm
   );
-  const sirenBoost = sim.sirenActiveSec > 0 ? 1.14 : 1.0;
+  const sirenBoost = sim.sirenActiveSec > 0 ? 1.12 : 1.0;
   let targetSpeed = baseRamp * vehicle.speedBonus * sirenBoost * (1 + sim.speedThrottle);
-  targetSpeed = Math.max(36, Math.min(route.maxSpeedKmh * 1.38, targetSpeed));
-  if (sim.slowTimer > 0) targetSpeed *= 0.62;
+  targetSpeed = Math.max(28, Math.min(route.maxSpeedKmh * 1.28, targetSpeed));
+  if (sim.slowTimer > 0) targetSpeed *= 0.65;
 
-  sim.speedKmh += (targetSpeed - sim.speedKmh) * Math.min(1, dt * 5.0);
+  sim.speedKmh += (targetSpeed - sim.speedKmh) * Math.min(1, dt * 4.2);
 
   let moveDir = 0;
   if (input.left) moveDir -= 1;
@@ -970,22 +970,22 @@ export function stepSimulation(
 
   if (moveDir !== 0) {
     sim.playerX += moveDir * vehicle.steerSpeed * dt;
-    sim.playerTilt += (moveDir * 0.16 - sim.playerTilt) * Math.min(1, dt * 12);
+    sim.playerTilt += (moveDir * 0.14 - sim.playerTilt) * Math.min(1, dt * 9);
   } else if (input.pointerSteerX !== null) {
     const dx = input.pointerSteerX - sim.playerX;
     if (Math.abs(dx) > 4) {
-      const step = Math.sign(dx) * Math.min(Math.abs(dx), vehicle.steerSpeed * 1.25 * dt);
+      const step = Math.sign(dx) * Math.min(Math.abs(dx), vehicle.steerSpeed * 1.05 * dt);
       sim.playerX += step;
-      sim.playerTilt += (Math.sign(dx) * 0.13 - sim.playerTilt) * Math.min(1, dt * 12);
+      sim.playerTilt += (Math.sign(dx) * 0.12 - sim.playerTilt) * Math.min(1, dt * 9);
     } else {
       sim.playerTilt *= 0.85;
     }
-  } else if (input.tiltSteer !== null && Math.abs(input.tiltSteer) > 0.04) {
+  } else if (input.tiltSteer !== null && Math.abs(input.tiltSteer) > 0.02) {
     const steerFactor = Math.max(-1, Math.min(1, input.tiltSteer));
-    sim.playerX += steerFactor * vehicle.steerSpeed * 1.18 * dt;
-    sim.playerTilt += (steerFactor * 0.22 - sim.playerTilt) * Math.min(1, dt * 12);
+    sim.playerX += steerFactor * vehicle.steerSpeed * 0.62 * dt;
+    sim.playerTilt += (steerFactor * 0.14 - sim.playerTilt) * Math.min(1, dt * 7);
   } else {
-    sim.playerTilt += (0 - sim.playerTilt) * Math.min(1, dt * 10);
+    sim.playerTilt += (0 - sim.playerTilt) * Math.min(1, dt * 8);
   }
 
   const minX = ROAD_LEFT + vehicle.width / 2 + 6;
@@ -993,12 +993,12 @@ export function stepSimulation(
   sim.playerX = Math.max(minX, Math.min(maxX, sim.playerX));
   sim.playerY = sim.arenaHeight - 125;
 
-  const roadPxPerSec = sim.speedKmh * 4.9;
+  const roadPxPerSec = sim.speedKmh * 3.1;
   sim.roadOffset = (sim.roadOffset + roadPxPerSec * dt) % 120;
 
-  const kmDelta = (sim.speedKmh / 3600) * 2.75 * dt;
+  const kmDelta = (sim.speedKmh / 3600) * 2.1 * dt;
   sim.distanceKm += kmDelta;
-  sim.score += kmDelta * 420 * diff.scoreMultiplier;
+  sim.score += kmDelta * 450 * diff.scoreMultiplier;
 
   const avenues = route.landmarks;
   if (sim.distanceKm - sim.lastAvenueKm >= AVENUE_SEGMENT_KM) {
@@ -1124,7 +1124,7 @@ export function stepSimulation(
   for (let i = sim.entities.length - 1; i >= 0; i--) {
     const e = sim.entities[i];
     const relSpeedKmh = sim.speedKmh - e.speedKmh;
-    const relPxPerSec = relSpeedKmh * 4.9;
+    const relPxPerSec = relSpeedKmh * 3.1;
     e.y += relPxPerSec * dt;
 
     if (e.vx) {
@@ -1352,7 +1352,7 @@ export function stepSimulation(
       sim.highScore = finalScore;
     }
     recordLeaderboardRun({
-      playerName: sim.playerName,
+      playerName: sim.playerName || 'Pilote',
       score: finalScore,
       distanceKm: Number(sim.distanceKm.toFixed(2)),
       routeId: sim.routeId,
