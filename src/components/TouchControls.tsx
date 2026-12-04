@@ -1,142 +1,29 @@
-import {
-  ChevronLeft,
-  ChevronRight,
-  Crosshair,
-  Gauge,
-  Minus,
-  Plus,
-  Siren,
-  Smartphone,
-} from 'lucide-react';
+import { ChevronLeft, ChevronRight, Siren, Zap } from 'lucide-react';
 
 interface TouchControlsProps {
-  speedKmh: number;
   sirenActiveSec: number;
   sirenCooldownSec: number;
-  gyroEnabled: boolean;
-  onToggleGyro: () => void;
-  onCalibrateGyro: () => void;
   onSteerLeft: (pressed: boolean) => void;
   onSteerRight: (pressed: boolean) => void;
   onAccelerate: (pressed: boolean) => void;
-  onBrake: (pressed: boolean) => void;
-  onStepSpeed: (delta: number) => void;
   onTriggerSiren: () => void;
 }
 
 export function TouchControls({
-  speedKmh,
   sirenActiveSec,
   sirenCooldownSec,
-  gyroEnabled,
-  onToggleGyro,
-  onCalibrateGyro,
   onSteerLeft,
   onSteerRight,
   onAccelerate,
-  onBrake,
-  onStepSpeed,
   onTriggerSiren,
 }: TouchControlsProps) {
   const sirenReady = sirenCooldownSec <= 0 && sirenActiveSec <= 0;
   const sirenActive = sirenActiveSec > 0;
 
   return (
-    <div className="w-full max-w-3xl mx-auto px-3 pb-2.5 pt-1.5 z-20 select-none">
-      {/* Speed, Siren & Phone Tilt Strip */}
-      <div className="flex flex-wrap items-center justify-center gap-1.5 sm:gap-2.5 mb-2">
-        <button
-          type="button"
-          onPointerDown={(e) => {
-            e.preventDefault();
-            onStepSpeed(-0.1);
-            onBrake(true);
-          }}
-          onPointerUp={() => onBrake(false)}
-          onPointerLeave={() => onBrake(false)}
-          onPointerCancel={() => onBrake(false)}
-          aria-label="Diminuer la vitesse"
-          className="touch-none select-none min-h-[40px] px-3 sm:px-4 py-1.5 rounded-xl bg-[#182131] hover:bg-[#233047] active:bg-rose-500 active:text-white border border-slate-700 text-rose-300 font-display font-bold text-xs sm:text-sm flex items-center gap-1.5 shadow transition-colors cursor-pointer"
-        >
-          <Minus className="w-4 h-4" />
-          <span>Ralentir</span>
-        </button>
-
-        <div className="px-3 py-1.5 rounded-lg bg-[#121824] border border-slate-800 flex items-center gap-1.5 text-xs font-mono-num text-slate-200">
-          <Gauge className="w-3.5 h-3.5 text-amber-400" />
-          <span>{speedKmh} km/h</span>
-        </div>
-
-        <button
-          type="button"
-          onPointerDown={(e) => {
-            e.preventDefault();
-            onStepSpeed(0.1);
-            onAccelerate(true);
-          }}
-          onPointerUp={() => onAccelerate(false)}
-          onPointerLeave={() => onAccelerate(false)}
-          onPointerCancel={() => onAccelerate(false)}
-          aria-label="Augmenter la vitesse"
-          className="touch-none select-none min-h-[40px] px-3 sm:px-4 py-1.5 rounded-xl bg-[#182131] hover:bg-[#233047] active:bg-emerald-500 active:text-slate-950 border border-slate-700 text-emerald-300 font-display font-bold text-xs sm:text-sm flex items-center gap-1.5 shadow transition-colors cursor-pointer"
-        >
-          <Plus className="w-4 h-4" />
-          <span>Accélérer</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={onTriggerSiren}
-          disabled={!sirenReady && !sirenActive}
-          aria-label="Activer la sirène pour disperser les Kuluna ou Biongozis"
-          className={`touch-none select-none min-h-[40px] px-3 sm:px-4 py-1.5 rounded-xl font-display font-bold text-xs sm:text-sm flex items-center gap-1.5 shadow transition-colors whitespace-nowrap cursor-pointer ${
-            sirenActive
-              ? 'bg-sky-500 text-slate-950 border border-sky-300'
-              : sirenReady
-              ? 'bg-[#FACC15] hover:bg-[#fde047] text-slate-950 border border-amber-300'
-              : 'bg-slate-800 text-slate-400 border border-slate-700 cursor-not-allowed'
-          }`}
-        >
-          <Siren className="w-4 h-4" />
-          <span className="font-mono-num">
-            {sirenActive
-              ? 'Sirène !'
-              : sirenReady
-              ? 'Sirène (E)'
-              : `${Math.ceil(sirenCooldownSec)}s`}
-          </span>
-        </button>
-
-        <button
-          type="button"
-          onClick={onToggleGyro}
-          aria-label={gyroEnabled ? 'Désactiver conduite par inclinaison' : 'Activer conduite par inclinaison'}
-          className={`touch-none select-none min-h-[40px] px-2.5 sm:px-3 py-1.5 rounded-xl font-display font-bold text-xs flex items-center gap-1.5 shadow transition-colors whitespace-nowrap cursor-pointer border ${
-            gyroEnabled
-              ? 'bg-sky-500/20 text-sky-200 border-sky-400/70'
-              : 'bg-[#182131] text-slate-300 border-slate-700'
-          }`}
-        >
-          <Smartphone className="w-3.5 h-3.5" />
-          <span>{gyroEnabled ? 'Inclinaison ON' : 'Inclinaison OFF'}</span>
-        </button>
-
-        {gyroEnabled && (
-          <button
-            type="button"
-            onClick={onCalibrateGyro}
-            aria-label="Recentrer l'inclinaison du téléphone"
-            title="Recentrer la position neutre du téléphone"
-            className="touch-none select-none min-h-[40px] px-2.5 py-1.5 rounded-xl bg-[#182131] hover:bg-[#233047] border border-slate-700 text-amber-300 font-display font-bold text-xs flex items-center gap-1 shadow transition-colors whitespace-nowrap cursor-pointer"
-          >
-            <Crosshair className="w-3.5 h-3.5" />
-            <span>Centrer</span>
-          </button>
-        )}
-      </div>
-
-      {/* Left / Right Steering Pads */}
-      <div className="grid grid-cols-2 gap-3 sm:gap-5">
+    <div className="w-full max-w-2xl mx-auto px-3 pb-3 pt-1 z-20 select-none">
+      {/* Ultra-clean 1-row console arcade dock: Left | Siren + Boost | Right */}
+      <div className="grid grid-cols-12 gap-2.5 items-stretch">
         <button
           type="button"
           onPointerDown={(e) => {
@@ -147,11 +34,48 @@ export function TouchControls({
           onPointerLeave={() => onSteerLeft(false)}
           onPointerCancel={() => onSteerLeft(false)}
           aria-label="Tourner à gauche"
-          className="touch-none select-none h-13 sm:h-14 rounded-xl bg-[#182131] hover:bg-[#212d42] active:bg-amber-500 active:text-slate-950 border border-slate-700 text-white font-display font-bold text-base sm:text-lg flex items-center justify-center gap-2 shadow-lg transition-colors cursor-pointer"
+          className="col-span-4 touch-none select-none h-15 sm:h-16 rounded-2xl bg-[#0f172a]/92 hover:bg-[#1e293b] active:bg-[#FACC15] active:text-slate-950 border-2 border-white/20 active:border-[#FACC15] text-white font-display text-sm sm:text-base flex items-center justify-center gap-1.5 shadow-xl transition-colors cursor-pointer"
         >
-          <ChevronLeft className="w-6 h-6" />
-          <span>Gauche</span>
+          <ChevronLeft className="w-7 h-7 stroke-[2.75]" />
+          <span className="hidden xs:inline sm:inline">GAUCHE</span>
         </button>
+
+        <div className="col-span-4 grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            onClick={onTriggerSiren}
+            disabled={!sirenReady && !sirenActive}
+            aria-label="Activer la sirène pour disperser les gangs"
+            className={`touch-none select-none h-15 sm:h-16 rounded-2xl font-display text-[11px] sm:text-xs flex flex-col items-center justify-center gap-0.5 shadow-xl transition-colors border-2 cursor-pointer ${
+              sirenActive
+                ? 'bg-sky-400 text-slate-950 border-sky-200'
+                : sirenReady
+                ? 'bg-[#FACC15] hover:bg-[#fde047] text-slate-950 border-amber-200'
+                : 'bg-[#0f172a]/85 text-slate-400 border-slate-700 cursor-not-allowed'
+            }`}
+          >
+            <Siren className="w-5 h-5" />
+            <span className="font-mono-num leading-none">
+              {sirenActive ? 'ON' : sirenReady ? 'SIRÈNE' : `${Math.ceil(sirenCooldownSec)}s`}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onPointerDown={(e) => {
+              e.preventDefault();
+              onAccelerate(true);
+            }}
+            onPointerUp={() => onAccelerate(false)}
+            onPointerLeave={() => onAccelerate(false)}
+            onPointerCancel={() => onAccelerate(false)}
+            aria-label="Boost de vitesse"
+            className="touch-none select-none h-15 sm:h-16 rounded-2xl bg-[#10253a]/92 hover:bg-[#163654] active:bg-emerald-400 active:text-slate-950 border-2 border-sky-400/50 text-sky-200 font-display text-[11px] sm:text-xs flex flex-col items-center justify-center gap-0.5 shadow-xl transition-colors cursor-pointer"
+          >
+            <Zap className="w-5 h-5" />
+            <span className="leading-none">BOOST</span>
+          </button>
+        </div>
 
         <button
           type="button"
@@ -163,15 +87,15 @@ export function TouchControls({
           onPointerLeave={() => onSteerRight(false)}
           onPointerCancel={() => onSteerRight(false)}
           aria-label="Tourner à droite"
-          className="touch-none select-none h-13 sm:h-14 rounded-xl bg-[#182131] hover:bg-[#212d42] active:bg-amber-500 active:text-slate-950 border border-slate-700 text-white font-display font-bold text-base sm:text-lg flex items-center justify-center gap-2 shadow-lg transition-colors cursor-pointer"
+          className="col-span-4 touch-none select-none h-15 sm:h-16 rounded-2xl bg-[#0f172a]/92 hover:bg-[#1e293b] active:bg-[#FACC15] active:text-slate-950 border-2 border-white/20 active:border-[#FACC15] text-white font-display text-sm sm:text-base flex items-center justify-center gap-1.5 shadow-xl transition-colors cursor-pointer"
         >
-          <span>Droite</span>
-          <ChevronRight className="w-6 h-6" />
+          <span className="hidden xs:inline sm:inline">DROITE</span>
+          <ChevronRight className="w-7 h-7 stroke-[2.75]" />
         </button>
       </div>
 
-      <p className="hidden md:block text-center text-[11px] text-slate-400 mt-1.5">
-        Clavier : Flèches ou Q/D diriger · Haut/W/Z accélérer · Bas/S ralentir · E sirène · C caméra · Sur mobile : inclinez le téléphone à gauche/droite
+      <p className="hidden md:block text-center text-[11px] text-slate-300/80 mt-1">
+        Flèches / Q-D : diriger · Haut / Z : boost · E : sirène · M : météo · C : caméra · Ou glissez sur la route
       </p>
     </div>
   );

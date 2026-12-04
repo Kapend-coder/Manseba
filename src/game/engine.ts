@@ -10,11 +10,18 @@ import {
   ROAD_LEFT,
   ROAD_RIGHT,
   ROUTES,
+  TOTAL_LEVELS,
   VEHICLES,
+  addWalletPoints,
+  getHighestUnlockedLevel,
   getLaneCenter,
+  getLevelConfig,
   getSavedHighScore,
+  getSavedWalletPoints,
   recordLeaderboardRun,
   saveHighScore,
+  saveLevelStar,
+  unlockUpToLevel,
 } from './constants';
 import {
   CameraMode,
@@ -25,6 +32,8 @@ import {
   GameOverSummary,
   HudSnapshot,
   InputState,
+  LevelCompleteSummary,
+  LevelConfig,
   MissionId,
   Particle,
   RoadAlert,
@@ -32,10 +41,16 @@ import {
   RouteId,
   SceneryProp,
   VehicleId,
+  WeatherMode,
 } from './types';
 
 const AVENUE_SEGMENT_KM = 0.45;
 const SPAWN_TOP_Y = -720;
+
+export type StepOutcome =
+  | { kind: 'level_complete'; summary: LevelCompleteSummary }
+  | { kind: 'game_over'; summary: GameOverSummary }
+  | null;
 
 export interface GameSimulation {
   playerName: string;
@@ -43,7 +58,13 @@ export interface GameSimulation {
   vehicleId: VehicleId;
   difficultyId: DifficultyId;
   cameraMode: CameraMode;
+  weather: WeatherMode;
+  level: number;
+  levelConfig: LevelConfig;
+  isFreeRoam: boolean;
   missionId: MissionId;
+  targetPrimary: number;
+  targetSecondary: number;
   missionsCompleted: number;
   missionStartKm: number;
   missionCoins: number;
@@ -65,6 +86,7 @@ export interface GameSimulation {
   score: number;
   highScore: number;
   previousHighScore: number;
+  walletBasePoints: number;
   fuel: number;
   health: number;
   maxHealth: number;
@@ -102,6 +124,7 @@ export interface GameSimulation {
   medianBlockStep: number;
   roundaboutCooldownKm: number;
   elapsedSec: number;
+  finished: boolean;
   gameOverReason: GameOverReason | null;
 }
 
@@ -110,16 +133,44 @@ export function createSimulation(
   routeId: RouteId,
   vehicleId: VehicleId,
   difficultyId: DifficultyId,
-  missionId: MissionId = 'express_delivery',
+  level: number = 1,
+  isFreeRoam: boolean = false,
+  weatherOverride?: WeatherMode,
   cameraMode: CameraMode = 'chase',
   arenaHeight: number = ARENA_HEIGHT
 ): GameSimulation {
+  const safeLevel = Math.max(1, Math.min(TOTAL_LEVELS, Math.floor(level)));
+  const levelConfig = getLevelConfig(safeLevel, routeId);
+  const effectiveWeather: WeatherMode = weatherOverride ?? levelConfig.weather;
+
+  // Never keep a vendor mission at night — vendors don't sell at night!
+  let activeMissionId: MissionId = isFreeRoam ? 'free_roam' : levelConfig.missionType;
+  let targetPrimary = levelConfig.targetPrimary;
+  let targetSecondary = levelConfig.targetSecondary;
+  if (effectiveWeather === 'night' && activeMissionId === 'protect_vendors') {
+    activeMissionId = 'street_patrol';
+    targetPrimary = Math.max(2, Math.min(8, Math.round(levelConfig.targetPrimary)));
+    targetSecondary = 0;
+  }
+
   const route = ROUTES[routeId];
   const vehicle = VEHICLES[vehicleId];
   const diff = DIFFICULTIES[difficultyId];
   const highScore = getSavedHighScore();
+  const walletBasePoints = getSavedWalletPoints();
   const initialAvenue = route.landmarks[0];
   const secondAvenue = route.landmarks[1 % route.landmarks.length];
+
+  const baseTime = isFreeRoam ? route.initialTimeSec : levelConfig.timeLimitSec;
+  const startSpeed =
+    route.baseSpeedKmh * vehicle.speedBonus * (isFreeRoam ? 1 : levelConfig.speedScale);
+
+  const weatherHint =
+    effectiveWeather === 'night'
+      ? ' · Nuit'
+      : effectiveWeather === 'rain'
+      ? ' · Pluie'
+      : ' · Jour';
 
   const sim: GameSimulation = {
     playerName: playerName.trim(),
@@ -127,20 +178,28 @@ export function createSimulation(
     vehicleId,
     difficultyId,
     cameraMode,
-    missionId,
+    weather: effectiveWeather,
+    level: safeLevel,
+    levelConfig,
+    isFreeRoam,
+    missionId: activeMissionId,
+    targetPrimary,
+    targetSecondary,
     missionsCompleted: 0,
     missionStartKm: 0,
     missionCoins: 0,
     missionFuelPicked: 0,
     missionVendorsSafe: 0,
     missionTroublemakersCleared: 0,
-    missionBannerTimer: 2.8,
-    missionBannerText: `Mission : ${MISSIONS[missionId].shortTitle}`,
+    missionBannerTimer: 3.0,
+    missionBannerText: isFreeRoam
+      ? `Mode Libre · ${route.cityLabel}${weatherHint}`
+      : `Niveau ${safeLevel}/100 · ${levelConfig.title}${weatherHint}`,
     arenaHeight,
     playerX: getLaneCenter(2),
     playerY: arenaHeight - 125,
     playerTilt: 0,
-    speedKmh: route.baseSpeedKmh * vehicle.speedBonus,
+    speedKmh: Math.max(36, Math.min(72, startSpeed)),
     speedThrottle: 0,
     isAccelerating: false,
     isBraking: false,
@@ -149,15 +208,16 @@ export function createSimulation(
     score: 0,
     highScore,
     previousHighScore: highScore,
+    walletBasePoints,
     fuel: 100,
     health: vehicle.maxHealth,
     maxHealth: vehicle.maxHealth,
-    timeLeftSec: Math.round(route.initialTimeSec * diff.timeMultiplier),
+    timeLeftSec: Math.round(baseTime * diff.timeMultiplier),
     coinsCollected: 0,
     troublemakersCleared: 0,
     checkpointsPassed: 0,
     nextCheckpointKm: route.checkpointIntervalKm,
-    invulnTimer: 0,
+    invulnTimer: 1.5, // Brief safe start grace period
     slowTimer: 0,
     shakeTimer: 0,
     shakeIntensity: 0,
@@ -175,17 +235,18 @@ export function createSimulation(
     floatingTexts: [],
     activeAlert: null,
     nextEntityId: 1,
-    trafficSpawnTimer: 0.7,
-    obstacleSpawnTimer: 2.0,
-    vendorSpawnTimer: 3.4,
-    troublemakerSpawnTimer: missionId === 'street_patrol' ? 2.1 : 4.2,
-    fuelSpawnTimer: 6.5,
-    coinSpawnTimer: 1.5,
+    trafficSpawnTimer: 1.4,
+    obstacleSpawnTimer: 3.2,
+    vendorSpawnTimer: effectiveWeather === 'night' ? 999 : 4.0,
+    troublemakerSpawnTimer: activeMissionId === 'street_patrol' ? 2.4 : 5.2,
+    fuelSpawnTimer: activeMissionId === 'mining_convoy' ? 4.2 : 6.2,
+    coinSpawnTimer: 1.3,
     scenerySpawnTimer: 0.1,
     medianProgressPx: 0,
     medianBlockStep: 0,
-    roundaboutCooldownKm: 0.95,
+    roundaboutCooldownKm: 1.5,
     elapsedSec: 0,
+    finished: false,
     gameOverReason: null,
   };
 
@@ -193,15 +254,15 @@ export function createSimulation(
     spawnSceneryRow(sim, y);
   }
 
-  // Pre-populate concrete Jersey median blocks (séparateur en bloc ciment) along road center
-  for (let y = SPAWN_TOP_Y; y < arenaHeight - 40; y += 28) {
-    if (sim.medianBlockStep % 9 < 5) {
+  // Wider openings in concrete median blocks so the player can always switch sides smoothly
+  for (let y = SPAWN_TOP_Y; y < arenaHeight - 40; y += 30) {
+    if (sim.medianBlockStep % 12 < 4) {
       sim.entities.push({
         id: sim.nextEntityId++,
         kind: 'median_block',
         x: ARENA_WIDTH * 0.5,
         y,
-        width: 14,
+        width: 12,
         height: 24,
         speedKmh: 0,
         lane: 1,
@@ -213,17 +274,41 @@ export function createSimulation(
   return sim;
 }
 
+export function setSimulationWeather(sim: GameSimulation, weather: WeatherMode): void {
+  if (sim.weather === weather) return;
+  sim.weather = weather;
+
+  if (weather === 'night') {
+    // Realistic rule: vegetable vendors do not sell at night!
+    sim.entities = sim.entities.filter((e) => e.kind !== 'vendor');
+    sim.scenery = sim.scenery.filter((s) => s.kind !== 'vendor_stall');
+    if (sim.missionId === 'protect_vendors') {
+      sim.missionId = 'street_patrol';
+      sim.targetPrimary = Math.max(2, sim.targetPrimary);
+      sim.targetSecondary = 0;
+      sim.missionTroublemakersCleared = 0;
+    }
+    pushAlert(sim, 'Nuit : phares allumés · marché fermé', 'info', 2.2);
+  } else if (weather === 'rain') {
+    sim.vendorSpawnTimer = Math.min(sim.vendorSpawnTimer, 7.5);
+    pushAlert(sim, 'Pluie : chaussée mouillée, soyez prudent !', 'info', 2.2);
+  } else {
+    sim.vendorSpawnTimer = Math.min(sim.vendorSpawnTimer, 4.5);
+    pushAlert(sim, 'Temps clair : soleil sur le Katanga !', 'info', 2.0);
+  }
+}
+
 export function adjustSimulationThrottle(sim: GameSimulation, delta: number): void {
-  sim.speedThrottle = Math.max(-0.42, Math.min(0.45, sim.speedThrottle + delta));
+  sim.speedThrottle = Math.max(-0.38, Math.min(0.45, sim.speedThrottle + delta));
 }
 
 export function triggerSiren(sim: GameSimulation): boolean {
-  if (sim.gameOverReason || sim.sirenCooldownSec > 0) return false;
-  sim.sirenActiveSec = 2.4;
-  sim.sirenCooldownSec = 6.0;
+  if (sim.finished || sim.sirenCooldownSec > 0) return false;
+  sim.sirenActiveSec = 2.8;
+  sim.sirenCooldownSec = 4.6;
   soundEngine.playSiren();
   const threat = ROUTES[sim.routeId].threatName;
-  pushAlert(sim, `Sirène activée ! Dispersez les ${threat} !`, 'info', 2.0);
+  pushAlert(sim, `Sirène ! Les ${threat} prennent la fuite !`, 'info', 1.8);
   disperseNearbyTroublemakers(sim);
   return true;
 }
@@ -236,10 +321,10 @@ function disperseNearbyTroublemakers(sim: GameSimulation): void {
     if (e.kind !== 'troublemaker' || e.scattered || e.hit) continue;
     const dy = sim.playerY - e.y;
     const dx = Math.abs(e.x - sim.playerX);
-    // Scatter any troublemaker within ~240px ahead or ~90px behind
-    if (dy > -90 && dy < 320 && dx < 240) {
+    // Generous siren radius so dispersing Kuluna/Biongozis feels punchy & rewarding
+    if (dy > -120 && dy < 420 && dx < 310) {
       e.scattered = true;
-      e.vx = e.x < ARENA_WIDTH * 0.5 ? -160 : 160;
+      e.vx = e.x < ARENA_WIDTH * 0.5 ? -185 : 185;
       sim.troublemakersCleared += 1;
       sim.missionTroublemakersCleared += 1;
       const pts = Math.round(250 * diff.scoreMultiplier);
@@ -254,7 +339,7 @@ function pushAlert(
   sim: GameSimulation,
   text: string,
   tone: RoadAlert['tone'],
-  duration = 2.1
+  duration = 2.0
 ): void {
   if (sim.activeAlert && sim.activeAlert.text === text && sim.activeAlert.remainingSec > 0.6) {
     return;
@@ -309,12 +394,62 @@ function spawnParticles(
   }
 }
 
+let customLandmarkRowCounter = 0;
+
 function spawnSceneryRow(sim: GameSimulation, yPos = SPAWN_TOP_Y - 60): void {
   const isUrban = sim.routeId === 'lubumbashi';
+  const isKolwezi = sim.routeId === 'kolwezi';
+  const isNight = sim.weather === 'night';
   const avenues = ROUTES[sim.routeId].landmarks;
   const sides: Array<'left' | 'right'> = ['left', 'right'];
 
+  customLandmarkRowCounter += 1;
+  // Every 4th scenery row, place one of the personalized Katanga landmarks clearly on one side
+  let forcedLandmarkSide: 'left' | 'right' | null = null;
+  let forcedLandmarkKind:
+    | 'residence_kalend'
+    | 'pharmacy_joel'
+    | 'boutique_fabrice'
+    | 'atelier_mujing'
+    | null = null;
+
+  if (customLandmarkRowCounter % 4 === 2) {
+    const slot = Math.floor(customLandmarkRowCounter / 4);
+    forcedLandmarkSide = slot % 2 === 0 ? 'right' : 'left';
+    const kolweziPool: Array<
+      'residence_kalend' | 'pharmacy_joel' | 'boutique_fabrice' | 'atelier_mujing'
+    > = [
+      'residence_kalend',
+      'pharmacy_joel',
+      'boutique_fabrice',
+      'atelier_mujing',
+      'residence_kalend',
+    ];
+    const lubumbashiPool: Array<'pharmacy_joel' | 'boutique_fabrice' | 'atelier_mujing'> = [
+      'pharmacy_joel',
+      'boutique_fabrice',
+      'atelier_mujing',
+    ];
+    forcedLandmarkKind = isKolwezi
+      ? kolweziPool[slot % kolweziPool.length]
+      : lubumbashiPool[slot % lubumbashiPool.length];
+  }
+
   for (const side of sides) {
+    if (forcedLandmarkSide === side && forcedLandmarkKind) {
+      sim.scenery.push({
+        id: sim.nextEntityId++,
+        side,
+        kind: forcedLandmarkKind,
+        x: side === 'left' ? 32 : ARENA_WIDTH - 32,
+        y: yPos,
+        color: '#FACC15',
+        scale: 1,
+        variant: 0,
+      });
+      continue;
+    }
+
     const baseX = side === 'left' ? 42 : ARENA_WIDTH - 42;
     const jitter = (Math.random() - 0.5) * 16;
     const roll = Math.random();
@@ -322,30 +457,46 @@ function spawnSceneryRow(sim: GameSimulation, yPos = SPAWN_TOP_Y - 60): void {
     const umbrellaColors = ['#DC2626', '#16A34A', '#EA580C', '#2563EB', '#EAB308', '#0891B2'];
     const shopColors = ['#D97706', '#2563EB', '#DC2626', '#059669', '#EAB308', '#475569'];
 
+    // Extra streetlights at night so avenues glow warmly
+    if (isNight && Math.random() < 0.24) {
+      sim.scenery.push({
+        id: sim.nextEntityId++,
+        side,
+        kind: 'lamp',
+        x: side === 'left' ? ROAD_LEFT - 10 : ROAD_RIGHT + 10,
+        y: yPos,
+        color: '#FBBF24',
+        scale: 1,
+        variant,
+      });
+      continue;
+    }
+
     if (isUrban) {
-      if (roll < 0.22) {
+      if (roll < 0.24) {
         sim.scenery.push({
           id: sim.nextEntityId++,
           side,
           kind: 'building',
-          x: side === 'left' ? 36 : ARENA_WIDTH - 36,
+          x: side === 'left' ? 34 : ARENA_WIDTH - 34,
           y: yPos,
           color: '#475569',
           scale: 0.92 + Math.random() * 0.28,
           variant,
         });
-      } else if (roll < 0.4) {
+      } else if (roll < 0.42) {
         sim.scenery.push({
           id: sim.nextEntityId++,
           side,
           kind: 'house',
-          x: side === 'left' ? 34 : ARENA_WIDTH - 34,
+          x: side === 'left' ? 32 : ARENA_WIDTH - 32,
           y: yPos,
           color: '#D4A373',
           scale: 0.92 + Math.random() * 0.18,
           variant,
         });
-      } else if (roll < 0.56) {
+      } else if (roll < 0.56 && !isNight) {
+        // Vegetable stalls are ONLY open during daytime / rain, never at night
         sim.scenery.push({
           id: sim.nextEntityId++,
           side,
@@ -356,18 +507,18 @@ function spawnSceneryRow(sim: GameSimulation, yPos = SPAWN_TOP_Y - 60): void {
           scale: 1,
           variant,
         });
-      } else if (roll < 0.69) {
+      } else if (roll < 0.7) {
         sim.scenery.push({
           id: sim.nextEntityId++,
           side,
           kind: 'shop',
-          x: side === 'left' ? 38 : ARENA_WIDTH - 38,
+          x: side === 'left' ? 36 : ARENA_WIDTH - 36,
           y: yPos,
           color: shopColors[variant % shopColors.length],
           scale: 0.95 + Math.random() * 0.15,
           variant,
         });
-      } else if (roll < 0.77) {
+      } else if (roll < 0.78) {
         sim.scenery.push({
           id: sim.nextEntityId++,
           side,
@@ -378,7 +529,7 @@ function spawnSceneryRow(sim: GameSimulation, yPos = SPAWN_TOP_Y - 60): void {
           scale: 1,
           variant,
         });
-      } else if (roll < 0.84) {
+      } else if (roll < 0.85) {
         sim.scenery.push({
           id: sim.nextEntityId++,
           side,
@@ -427,12 +578,12 @@ function spawnSceneryRow(sim: GameSimulation, yPos = SPAWN_TOP_Y - 60): void {
         });
       }
     } else {
-      if (roll < 0.14) {
+      if (roll < 0.16) {
         sim.scenery.push({
           id: sim.nextEntityId++,
           side,
           kind: 'building',
-          x: side === 'left' ? 36 : ARENA_WIDTH - 36,
+          x: side === 'left' ? 34 : ARENA_WIDTH - 34,
           y: yPos,
           color: '#7C2D12',
           scale: 0.85 + Math.random() * 0.22,
@@ -443,13 +594,13 @@ function spawnSceneryRow(sim: GameSimulation, yPos = SPAWN_TOP_Y - 60): void {
           id: sim.nextEntityId++,
           side,
           kind: 'house',
-          x: side === 'left' ? 34 : ARENA_WIDTH - 34,
+          x: side === 'left' ? 32 : ARENA_WIDTH - 32,
           y: yPos,
           color: '#D4A373',
           scale: 0.9 + Math.random() * 0.18,
           variant,
         });
-      } else if (roll < 0.51) {
+      } else if (roll < 0.51 && !isNight) {
         sim.scenery.push({
           id: sim.nextEntityId++,
           side,
@@ -460,18 +611,18 @@ function spawnSceneryRow(sim: GameSimulation, yPos = SPAWN_TOP_Y - 60): void {
           scale: 1,
           variant,
         });
-      } else if (roll < 0.61) {
+      } else if (roll < 0.62) {
         sim.scenery.push({
           id: sim.nextEntityId++,
           side,
           kind: 'shop',
-          x: side === 'left' ? 38 : ARENA_WIDTH - 38,
+          x: side === 'left' ? 36 : ARENA_WIDTH - 36,
           y: yPos,
           color: shopColors[variant % shopColors.length],
           scale: 0.95 + Math.random() * 0.15,
           variant,
         });
-      } else if (roll < 0.69) {
+      } else if (roll < 0.7) {
         sim.scenery.push({
           id: sim.nextEntityId++,
           side,
@@ -482,7 +633,7 @@ function spawnSceneryRow(sim: GameSimulation, yPos = SPAWN_TOP_Y - 60): void {
           scale: 1,
           variant,
         });
-      } else if (roll < 0.77) {
+      } else if (roll < 0.78) {
         sim.scenery.push({
           id: sim.nextEntityId++,
           side,
@@ -545,18 +696,28 @@ function spawnSceneryRow(sim: GameSimulation, yPos = SPAWN_TOP_Y - 60): void {
   }
 }
 
-function isLaneClearAtTop(sim: GameSimulation, lane: number, minY = SPAWN_TOP_Y + 260): boolean {
+function isHazardEntity(e: RoadEntity): boolean {
+  return (
+    e.kind.startsWith('traffic_') ||
+    e.kind === 'roadwork' ||
+    e.kind === 'roundabout' ||
+    e.kind === 'troublemaker' ||
+    e.kind === 'vendor'
+  );
+}
+
+function isLaneClearAtTop(sim: GameSimulation, lane: number, minY = SPAWN_TOP_Y + 390): boolean {
   const cx = getLaneCenter(lane);
   for (const e of sim.entities) {
-    if (e.kind === 'median_block') continue;
-    if (e.y < minY && Math.abs(e.x - cx) < LANE_WIDTH * 0.85) {
+    if (e.kind === 'median_block' || e.kind === 'coin' || e.kind === 'fuel') continue;
+    if (e.y < minY && Math.abs(e.x - cx) < LANE_WIDTH * 0.9) {
       return false;
     }
   }
   return true;
 }
 
-function countBlockedLanesNearTop(sim: GameSimulation, maxY = SPAWN_TOP_Y + 280): number {
+function countBlockedLanesNearTop(sim: GameSimulation, maxY = SPAWN_TOP_Y + 410): number {
   let blocked = 0;
   for (let lane = 0; lane < LANE_COUNT; lane++) {
     if (!isLaneClearAtTop(sim, lane, maxY)) blocked++;
@@ -564,12 +725,29 @@ function countBlockedLanesNearTop(sim: GameSimulation, maxY = SPAWN_TOP_Y + 280)
   return blocked;
 }
 
+/** Ensures at least one lane stays open on BOTH the left half (0,1) and right half (2,3) when median blocks are present! */
+function isSideSafeForSpawn(sim: GameSimulation, lane: number, maxY = SPAWN_TOP_Y + 400): boolean {
+  const siblingLane = lane === 0 ? 1 : lane === 1 ? 0 : lane === 2 ? 3 : 2;
+  const siblingClear = isLaneClearAtTop(sim, siblingLane, maxY);
+  if (siblingClear) return true;
+  // Never block both lanes of the same side of the concrete divider simultaneously!
+  return false;
+}
+
+function maxAllowedBlockedLanes(sim: GameSimulation): number {
+  if (sim.difficultyId === 'facile') return 1; // Always 3 clear lanes in Easy mode!
+  if (sim.difficultyId === 'normal' || sim.level < 35) return 2; // Always at least 2 clear lanes!
+  return 2; // Even in Hard mode, never build an impassable 3-4 lane wall
+}
+
 function spawnTraffic(sim: GameSimulation): void {
-  if (countBlockedLanesNearTop(sim) >= LANE_COUNT - 1) return;
+  if (countBlockedLanesNearTop(sim, SPAWN_TOP_Y + 420) >= maxAllowedBlockedLanes(sim)) return;
 
   const availableLanes: number[] = [];
   for (let i = 0; i < LANE_COUNT; i++) {
-    if (isLaneClearAtTop(sim, i, SPAWN_TOP_Y + 290)) availableLanes.push(i);
+    if (isLaneClearAtTop(sim, i, SPAWN_TOP_Y + 410) && isSideSafeForSpawn(sim, i)) {
+      availableLanes.push(i);
+    }
   }
   if (availableLanes.length === 0) return;
 
@@ -578,32 +756,31 @@ function spawnTraffic(sim: GameSimulation): void {
   const roll = Math.random();
 
   let kind: EntityKind = 'traffic_sedan';
-  let width = 42;
-  let height = 78;
-  let speedKmh = 26 + Math.random() * 10;
+  let width = 38;
+  let height = 74;
+  let speedKmh = 25 + Math.random() * 10;
   let color = '#F8FAFC';
 
-  if (sim.routeId === 'kolwezi' && roll < 0.34) {
+  if (sim.routeId === 'kolwezi' && roll < 0.28) {
     kind = 'traffic_truck';
-    width = 56;
-    height = 128;
-    speedKmh = 18 + Math.random() * 8;
+    width = 48;
+    height = 114;
+    speedKmh = 18 + Math.random() * 7;
     color = '#C2410C';
-    pushAlert(sim, 'Camion minier devant !', 'info', 1.6);
-  } else if (roll < 0.56) {
+    pushAlert(sim, 'Camion minier devant !', 'info', 1.5);
+  } else if (roll < 0.52) {
     kind = 'traffic_hiace';
-    width = 46;
-    height = 88;
-    speedKmh = 24 + Math.random() * 10;
+    width = 42;
+    height = 82;
+    speedKmh = 24 + Math.random() * 9;
     color = '#FACC15';
-  } else if (roll < 0.78) {
+  } else if (roll < 0.75) {
     kind = 'traffic_moto';
-    width = 30;
-    height = 60;
-    speedKmh = 30 + Math.random() * 10;
+    width = 26;
+    height = 56;
+    speedKmh = 29 + Math.random() * 10;
     color = '#2563EB';
   } else {
-    // DRC national & city transport colors: Jaune (#FACC15), Bleu (#1D4ED8), plus white/silver
     const realColors = ['#FACC15', '#1D4ED8', '#FACC15', '#1E3A8A', '#F8FAFC', '#CBD5E1'];
     color = realColors[Math.floor(Math.random() * realColors.length)];
   }
@@ -620,18 +797,17 @@ function spawnTraffic(sim: GameSimulation): void {
     color,
     variant: Math.floor(Math.random() * 4),
   });
-
-  if (sim.entities.filter((e) => e.kind.startsWith('traffic_')).length >= 6) {
-    pushAlert(sim, 'Trafic dense !', 'warning', 1.8);
-  }
 }
 
 function spawnCrossingVendor(sim: GameSimulation): void {
-  if (countBlockedLanesNearTop(sim, SPAWN_TOP_Y + 240) >= LANE_COUNT - 1) return;
+  // Vendors NEVER sell or cross at night!
+  if (sim.weather === 'night') return;
+  if (countBlockedLanesNearTop(sim, SPAWN_TOP_Y + 380) >= 2) return;
 
   const fromLeft = Math.random() > 0.5;
-  const startX = fromLeft ? ROAD_LEFT + 16 : ROAD_RIGHT - 16;
-  const vx = fromLeft ? 40 : -40;
+  const startX = fromLeft ? ROAD_LEFT + 18 : ROAD_RIGHT - 18;
+  // Gentle crossing speed so the player can clearly read & steer around her
+  const vx = fromLeft ? 28 : -28;
 
   sim.entities.push({
     id: sim.nextEntityId++,
@@ -639,22 +815,24 @@ function spawnCrossingVendor(sim: GameSimulation): void {
     x: startX,
     y: SPAWN_TOP_Y - 40,
     vx,
-    width: 34,
-    height: 40,
+    width: 28,
+    height: 32,
     speedKmh: 0,
     lane: fromLeft ? 0 : 3,
     variant: Math.floor(Math.random() * 3),
   });
 
-  pushAlert(sim, 'Vendeuse de légumes qui traverse !', 'warning', 2.0);
+  pushAlert(sim, 'Vendeuse de légumes qui traverse !', 'warning', 1.8);
 }
 
 function spawnTroublemaker(sim: GameSimulation): void {
-  if (countBlockedLanesNearTop(sim, SPAWN_TOP_Y + 240) >= LANE_COUNT - 1) return;
+  if (countBlockedLanesNearTop(sim, SPAWN_TOP_Y + 380) >= maxAllowedBlockedLanes(sim)) return;
 
   const availableLanes: number[] = [];
   for (let i = 0; i < LANE_COUNT; i++) {
-    if (isLaneClearAtTop(sim, i, SPAWN_TOP_Y + 240)) availableLanes.push(i);
+    if (isLaneClearAtTop(sim, i, SPAWN_TOP_Y + 370) && isSideSafeForSpawn(sim, i)) {
+      availableLanes.push(i);
+    }
   }
   if (availableLanes.length === 0) return;
 
@@ -662,7 +840,7 @@ function spawnTroublemaker(sim: GameSimulation): void {
   const x = getLaneCenter(lane);
   const isKolwezi = sim.routeId === 'kolwezi';
   const threatLabel = isKolwezi ? 'BIONGOZIS' : 'KULUNA';
-  const vx = (Math.random() > 0.5 ? 1 : -1) * (24 + Math.random() * 18);
+  const vx = (Math.random() > 0.5 ? 1 : -1) * (16 + Math.random() * 14);
 
   sim.entities.push({
     id: sim.nextEntityId++,
@@ -670,8 +848,8 @@ function spawnTroublemaker(sim: GameSimulation): void {
     x,
     y: SPAWN_TOP_Y - 45,
     vx,
-    width: 44,
-    height: 44,
+    width: 34,
+    height: 34,
     speedKmh: 0,
     lane,
     label: threatLabel,
@@ -682,48 +860,53 @@ function spawnTroublemaker(sim: GameSimulation): void {
   pushAlert(
     sim,
     isKolwezi
-      ? 'Alerte Biongozis ! Bandits et voleurs devant (Sirène : E)'
-      : 'Alerte Kuluna ! Voleurs et semeurs de troubles (Sirène : E)',
+      ? 'Biongozis devant ! Activez la Sirène'
+      : 'Kuluna devant ! Activez la Sirène',
     'danger',
-    2.4
+    2.1
   );
 }
 
 function spawnObstacle(sim: GameSimulation): void {
   const route = ROUTES[sim.routeId];
 
+  // Roundabouts only spawn when the road ahead is wide open
   if (
     route.hasRoundabouts &&
     sim.distanceKm >= sim.roundaboutCooldownKm &&
-    countBlockedLanesNearTop(sim, SPAWN_TOP_Y + 340) <= 1
+    countBlockedLanesNearTop(sim, SPAWN_TOP_Y + 480) === 0
   ) {
-    sim.roundaboutCooldownKm = sim.distanceKm + 1.2 + Math.random() * 0.45;
+    sim.roundaboutCooldownKm = sim.distanceKm + 1.8 + Math.random() * 0.6;
     sim.entities.push({
       id: sim.nextEntityId++,
       kind: 'roundabout',
       x: ROAD_LEFT + LANE_WIDTH * 2,
       y: SPAWN_TOP_Y - 120,
-      width: 72,
-      height: 170,
+      width: 58,
+      height: 148,
       speedKmh: 0,
       lane: 1,
       label: 'ROND-POINT',
     });
-    pushAlert(sim, 'Rond-point devant ! Choisissez une voie', 'warning', 2.4);
+    pushAlert(sim, 'Rond-point devant ! Restez à gauche ou à droite', 'warning', 2.2);
     return;
   }
 
-  if (countBlockedLanesNearTop(sim, SPAWN_TOP_Y + 260) >= LANE_COUNT - 2) return;
+  if (countBlockedLanesNearTop(sim, SPAWN_TOP_Y + 400) >= Math.max(1, maxAllowedBlockedLanes(sim))) {
+    return;
+  }
 
   const availableLanes: number[] = [];
   for (let i = 0; i < LANE_COUNT; i++) {
-    if (isLaneClearAtTop(sim, i, SPAWN_TOP_Y + 260)) availableLanes.push(i);
+    if (isLaneClearAtTop(sim, i, SPAWN_TOP_Y + 380) && isSideSafeForSpawn(sim, i)) {
+      availableLanes.push(i);
+    }
   }
   if (availableLanes.length === 0) return;
 
   const lane = availableLanes[Math.floor(Math.random() * availableLanes.length)];
   const x = getLaneCenter(lane);
-  const isRoadwork = Math.random() < 0.38;
+  const isRoadwork = Math.random() < 0.32;
 
   if (isRoadwork) {
     sim.entities.push({
@@ -731,31 +914,28 @@ function spawnObstacle(sim: GameSimulation): void {
       kind: 'roadwork',
       x,
       y: SPAWN_TOP_Y - 45,
-      width: 62,
-      height: 36,
+      width: 48,
+      height: 28,
       speedKmh: 0,
       lane,
     });
-    pushAlert(sim, 'Zone de chantier !', 'warning', 1.7);
+    pushAlert(sim, 'Zone de chantier !', 'warning', 1.5);
   } else {
     sim.entities.push({
       id: sim.nextEntityId++,
       kind: 'pothole',
       x,
       y: SPAWN_TOP_Y - 36,
-      width: 48,
-      height: 32,
+      width: 40,
+      height: 26,
       speedKmh: 0,
       lane,
     });
-    if (Math.random() < 0.45) {
-      pushAlert(sim, 'Nid-de-poule !', 'warning', 1.5);
-    }
   }
 }
 
 function spawnFuel(sim: GameSimulation): void {
-  const lanes = [0, 1, 2, 3].filter((l) => isLaneClearAtTop(sim, l, SPAWN_TOP_Y + 180));
+  const lanes = [0, 1, 2, 3].filter((l) => isLaneClearAtTop(sim, l, SPAWN_TOP_Y + 210));
   if (lanes.length === 0) return;
   const lane = lanes[Math.floor(Math.random() * lanes.length)];
   sim.entities.push({
@@ -763,7 +943,7 @@ function spawnFuel(sim: GameSimulation): void {
     kind: 'fuel',
     x: getLaneCenter(lane),
     y: SPAWN_TOP_Y - 30,
-    width: 32,
+    width: 34,
     height: 36,
     speedKmh: 0,
     lane,
@@ -771,10 +951,10 @@ function spawnFuel(sim: GameSimulation): void {
 }
 
 function spawnCoins(sim: GameSimulation): void {
-  const lanes = [0, 1, 2, 3].filter((l) => isLaneClearAtTop(sim, l, SPAWN_TOP_Y + 190));
+  const lanes = [0, 1, 2, 3].filter((l) => isLaneClearAtTop(sim, l, SPAWN_TOP_Y + 210));
   if (lanes.length === 0) return;
   const lane = lanes[Math.floor(Math.random() * lanes.length)];
-  const count = Math.random() > 0.45 ? 3 : 2;
+  const count = Math.random() > 0.35 ? 3 : 2;
   const x = getLaneCenter(lane);
 
   for (let i = 0; i < count; i++) {
@@ -783,65 +963,32 @@ function spawnCoins(sim: GameSimulation): void {
       kind: 'coin',
       x,
       y: SPAWN_TOP_Y - 30 - i * 48,
-      width: 26,
-      height: 26,
+      width: 28,
+      height: 28,
       speedKmh: 0,
       lane,
     });
   }
 }
 
-function evaluateMissionProgress(sim: GameSimulation): void {
-  if (sim.missionId === 'free_roam') return;
-  const m = MISSIONS[sim.missionId];
+function checkMissionComplete(sim: GameSimulation): boolean {
+  if (sim.isFreeRoam || sim.missionId === 'free_roam') return false;
   const distInMission = sim.distanceKm - sim.missionStartKm;
-  let completed = false;
 
   if (sim.missionId === 'express_delivery') {
-    completed =
-      distInMission >= m.targetPrimary && sim.missionCoins >= (m.targetSecondary ?? 8);
-  } else if (sim.missionId === 'street_patrol') {
-    completed = sim.missionTroublemakersCleared >= m.targetPrimary;
-  } else if (sim.missionId === 'protect_vendors') {
-    completed =
-      sim.missionVendorsSafe >= m.targetPrimary &&
-      sim.missionTroublemakersCleared >= (m.targetSecondary ?? 2);
-  } else if (sim.missionId === 'mining_convoy') {
-    completed =
-      distInMission >= m.targetPrimary && sim.missionFuelPicked >= (m.targetSecondary ?? 2);
+    return distInMission >= sim.targetPrimary && sim.missionCoins >= sim.targetSecondary;
   }
-
-  if (completed) {
-    const diff = DIFFICULTIES[sim.difficultyId];
-    const bonusPts = Math.round(m.rewardScore * diff.scoreMultiplier);
-    sim.missionsCompleted += 1;
-    sim.score += bonusPts;
-    sim.fuel = Math.min(100, sim.fuel + 25);
-    sim.health = Math.min(sim.maxHealth, sim.health + 1);
-    sim.timeLeftSec += 25;
-
-    const currentIdx = MISSION_ORDER.indexOf(sim.missionId);
-    const nextMissionId = MISSION_ORDER[(currentIdx + 1) % MISSION_ORDER.length];
-    const nextMission = MISSIONS[nextMissionId];
-
-    sim.missionId = nextMissionId;
-    sim.missionStartKm = sim.distanceKm;
-    sim.missionCoins = 0;
-    sim.missionFuelPicked = 0;
-    sim.missionVendorsSafe = 0;
-    sim.missionTroublemakersCleared = 0;
-
-    sim.missionBannerText = `Mission accomplie ! +${bonusPts} pts · Suivante : ${nextMission.shortTitle}`;
-    sim.missionBannerTimer = 3.6;
-    pushAlert(
-      sim,
-      `MISSION ACCOMPLIE ! +${bonusPts} pts · +1 Vie · +25% carb. · +25s`,
-      'success',
-      3.0
+  if (sim.missionId === 'street_patrol') {
+    return sim.missionTroublemakersCleared >= sim.targetPrimary;
+  }
+  if (sim.missionId === 'protect_vendors') {
+    return (
+      sim.missionVendorsSafe >= sim.targetPrimary &&
+      sim.missionTroublemakersCleared >= sim.targetSecondary
     );
-    addFloatingText(sim, sim.playerX, sim.playerY - 65, `+${bonusPts} MISSION !`, '#FACC15');
-    soundEngine.playMissionComplete();
   }
+  // mining_convoy
+  return distInMission >= sim.targetPrimary && sim.missionFuelPicked >= sim.targetSecondary;
 }
 
 function getMissionHudInfo(sim: GameSimulation): {
@@ -849,58 +996,63 @@ function getMissionHudInfo(sim: GameSimulation): {
   missionProgressLabel: string;
   missionProgressPct: number;
 } {
-  const m = MISSIONS[sim.missionId];
-  if (sim.missionId === 'free_roam') {
+  if (sim.isFreeRoam || sim.missionId === 'free_roam') {
     return {
-      missionTitle: m.shortTitle,
-      missionProgressLabel: `Libre · ${sim.distanceKm.toFixed(1)} km`,
+      missionTitle: 'Mode Libre',
+      missionProgressLabel: `${sim.distanceKm.toFixed(1)} km · +${Math.floor(sim.score)} pts`,
       missionProgressPct: 100,
     };
   }
 
+  const prefix = `Niv. ${sim.level} · `;
   if (sim.missionId === 'express_delivery') {
-    const dist = Math.min(m.targetPrimary, sim.distanceKm - sim.missionStartKm);
-    const coins = Math.min(m.targetSecondary ?? 8, sim.missionCoins);
+    const dist = Math.min(sim.targetPrimary, sim.distanceKm - sim.missionStartKm);
+    const coins = Math.min(sim.targetSecondary, sim.missionCoins);
     const pct =
-      ((dist / m.targetPrimary) * 0.5 + (coins / (m.targetSecondary ?? 8)) * 0.5) * 100;
+      ((dist / Math.max(0.1, sim.targetPrimary)) * 0.5 +
+        (coins / Math.max(1, sim.targetSecondary)) * 0.5) *
+      100;
     return {
-      missionTitle: m.shortTitle,
-      missionProgressLabel: `${dist.toFixed(1)}/${m.targetPrimary.toFixed(1)} km · ${coins}/${m.targetSecondary ?? 8} pièces`,
+      missionTitle: `${prefix}${sim.levelConfig.title}`,
+      missionProgressLabel: `${dist.toFixed(1)}/${sim.targetPrimary.toFixed(1)} km · ${coins}/${sim.targetSecondary} pièces`,
       missionProgressPct: Math.min(100, Math.round(pct)),
     };
   }
 
   if (sim.missionId === 'street_patrol') {
     const threat = ROUTES[sim.routeId].threatName;
-    const count = Math.min(m.targetPrimary, sim.missionTroublemakersCleared);
+    const count = Math.min(sim.targetPrimary, sim.missionTroublemakersCleared);
     return {
-      missionTitle: `Stop aux ${threat}`,
-      missionProgressLabel: `${count}/${m.targetPrimary} ${threat} dispersés (E)`,
-      missionProgressPct: Math.min(100, Math.round((count / m.targetPrimary) * 100)),
+      missionTitle: `${prefix}Stop ${threat}`,
+      missionProgressLabel: `${count}/${sim.targetPrimary} ${threat} dispersés`,
+      missionProgressPct: Math.min(100, Math.round((count / Math.max(1, sim.targetPrimary)) * 100)),
     };
   }
 
   if (sim.missionId === 'protect_vendors') {
     const threat = ROUTES[sim.routeId].threatName;
-    const vendors = Math.min(m.targetPrimary, sim.missionVendorsSafe);
-    const gangs = Math.min(m.targetSecondary ?? 2, sim.missionTroublemakersCleared);
+    const vendors = Math.min(sim.targetPrimary, sim.missionVendorsSafe);
+    const gangs = Math.min(sim.targetSecondary, sim.missionTroublemakersCleared);
     const pct =
-      ((vendors / m.targetPrimary) * 0.6 + (gangs / (m.targetSecondary ?? 2)) * 0.4) * 100;
+      ((vendors / Math.max(1, sim.targetPrimary)) * 0.6 +
+        (gangs / Math.max(1, sim.targetSecondary)) * 0.4) *
+      100;
     return {
-      missionTitle: m.shortTitle,
-      missionProgressLabel: `${vendors}/${m.targetPrimary} vendeuses · ${gangs}/${m.targetSecondary ?? 2} ${threat}`,
+      missionTitle: `${prefix}Escorte Marché`,
+      missionProgressLabel: `${vendors}/${sim.targetPrimary} vend. · ${gangs}/${sim.targetSecondary} ${threat}`,
       missionProgressPct: Math.min(100, Math.round(pct)),
     };
   }
 
-  // mining_convoy
-  const dist = Math.min(m.targetPrimary, sim.distanceKm - sim.missionStartKm);
-  const fuelCount = Math.min(m.targetSecondary ?? 2, sim.missionFuelPicked);
+  const dist = Math.min(sim.targetPrimary, sim.distanceKm - sim.missionStartKm);
+  const fuelCount = Math.min(sim.targetSecondary, sim.missionFuelPicked);
   const pct =
-    ((dist / m.targetPrimary) * 0.6 + (fuelCount / (m.targetSecondary ?? 2)) * 0.4) * 100;
+    ((dist / Math.max(0.1, sim.targetPrimary)) * 0.6 +
+      (fuelCount / Math.max(1, sim.targetSecondary)) * 0.4) *
+    100;
   return {
-    missionTitle: m.shortTitle,
-    missionProgressLabel: `${dist.toFixed(1)}/${m.targetPrimary.toFixed(1)} km · ${fuelCount}/${m.targetSecondary ?? 2} bidons`,
+    missionTitle: `${prefix}${sim.levelConfig.title}`,
+    missionProgressLabel: `${dist.toFixed(1)}/${sim.targetPrimary.toFixed(1)} km · ${fuelCount}/${sim.targetSecondary} bidons`,
     missionProgressPct: Math.min(100, Math.round(pct)),
   };
 }
@@ -909,8 +1061,8 @@ export function stepSimulation(
   sim: GameSimulation,
   dtRaw: number,
   input: InputState
-): GameOverSummary | null {
-  if (sim.gameOverReason) return null;
+): StepOutcome {
+  if (sim.finished) return null;
 
   const dt = Math.min(dtRaw, 0.05);
   sim.elapsedSec += dt;
@@ -918,6 +1070,9 @@ export function stepSimulation(
   const route = ROUTES[sim.routeId];
   const vehicle = VEHICLES[sim.vehicleId];
   const diff = DIFFICULTIES[sim.difficultyId];
+  const levelSpeedScale = sim.isFreeRoam ? 1.0 : sim.levelConfig.speedScale;
+  const levelTrafficScale = sim.isFreeRoam ? 1.0 : sim.levelConfig.trafficScale;
+  const levelObstacleScale = sim.isFreeRoam ? 1.0 : sim.levelConfig.obstacleScale;
 
   if (sim.invulnTimer > 0) sim.invulnTimer = Math.max(0, sim.invulnTimer - dt);
   if (sim.slowTimer > 0) sim.slowTimer = Math.max(0, sim.slowTimer - dt);
@@ -946,21 +1101,25 @@ export function stepSimulation(
   sim.isAccelerating = input.accelerate;
   sim.isBraking = input.brake;
 
+  // Smooth auto-cruise throttle: returns gently toward 0 when neither boost nor brake is held
   if (input.accelerate) {
-    sim.speedThrottle = Math.min(0.45, sim.speedThrottle + dt * 0.55);
-  }
-  if (input.brake) {
-    sim.speedThrottle = Math.max(-0.42, sim.speedThrottle - dt * 0.7);
+    sim.speedThrottle = Math.min(0.42, sim.speedThrottle + dt * 0.9);
+  } else if (input.brake) {
+    sim.speedThrottle = Math.max(-0.38, sim.speedThrottle - dt * 1.1);
+  } else {
+    sim.speedThrottle += (0 - sim.speedThrottle) * Math.min(1, dt * 1.6);
   }
 
   const baseRamp = Math.min(
     route.maxSpeedKmh,
     route.baseSpeedKmh + sim.distanceKm * route.speedRampPerKm
   );
-  const sirenBoost = sim.sirenActiveSec > 0 ? 1.12 : 1.0;
-  let targetSpeed = baseRamp * vehicle.speedBonus * sirenBoost * (1 + sim.speedThrottle);
-  targetSpeed = Math.max(28, Math.min(route.maxSpeedKmh * 1.28, targetSpeed));
-  if (sim.slowTimer > 0) targetSpeed *= 0.65;
+  const rainFactor = sim.weather === 'rain' ? 0.94 : 1.0;
+  const sirenBoost = sim.sirenActiveSec > 0 ? 1.08 : 1.0;
+  let targetSpeed =
+    baseRamp * levelSpeedScale * vehicle.speedBonus * sirenBoost * rainFactor * (1 + sim.speedThrottle);
+  targetSpeed = Math.max(30, Math.min(118, targetSpeed));
+  if (sim.slowTimer > 0) targetSpeed *= 0.68;
 
   sim.speedKmh += (targetSpeed - sim.speedKmh) * Math.min(1, dt * 4.2);
 
@@ -970,13 +1129,13 @@ export function stepSimulation(
 
   if (moveDir !== 0) {
     sim.playerX += moveDir * vehicle.steerSpeed * dt;
-    sim.playerTilt += (moveDir * 0.14 - sim.playerTilt) * Math.min(1, dt * 9);
+    sim.playerTilt += (moveDir * 0.14 - sim.playerTilt) * Math.min(1, dt * 10);
   } else if (input.pointerSteerX !== null) {
     const dx = input.pointerSteerX - sim.playerX;
-    if (Math.abs(dx) > 4) {
-      const step = Math.sign(dx) * Math.min(Math.abs(dx), vehicle.steerSpeed * 1.05 * dt);
+    if (Math.abs(dx) > 3) {
+      const step = Math.sign(dx) * Math.min(Math.abs(dx), vehicle.steerSpeed * 1.25 * dt);
       sim.playerX += step;
-      sim.playerTilt += (Math.sign(dx) * 0.12 - sim.playerTilt) * Math.min(1, dt * 9);
+      sim.playerTilt += (Math.sign(dx) * 0.12 - sim.playerTilt) * Math.min(1, dt * 10);
     } else {
       sim.playerTilt *= 0.85;
     }
@@ -988,17 +1147,17 @@ export function stepSimulation(
     sim.playerTilt += (0 - sim.playerTilt) * Math.min(1, dt * 8);
   }
 
-  const minX = ROAD_LEFT + vehicle.width / 2 + 6;
-  const maxX = ROAD_RIGHT - vehicle.width / 2 - 6;
+  const minX = ROAD_LEFT + vehicle.width / 2 + 8;
+  const maxX = ROAD_RIGHT - vehicle.width / 2 - 8;
   sim.playerX = Math.max(minX, Math.min(maxX, sim.playerX));
   sim.playerY = sim.arenaHeight - 125;
 
-  const roadPxPerSec = sim.speedKmh * 3.1;
+  const roadPxPerSec = sim.speedKmh * 3.0;
   sim.roadOffset = (sim.roadOffset + roadPxPerSec * dt) % 120;
 
-  const kmDelta = (sim.speedKmh / 3600) * 2.1 * dt;
+  const kmDelta = (sim.speedKmh / 3600) * 2.35 * dt;
   sim.distanceKm += kmDelta;
-  sim.score += kmDelta * 450 * diff.scoreMultiplier;
+  sim.score += kmDelta * 460 * diff.scoreMultiplier;
 
   const avenues = route.landmarks;
   if (sim.distanceKm - sim.lastAvenueKm >= AVENUE_SEGMENT_KM) {
@@ -1010,13 +1169,13 @@ export function stepSimulation(
     sim.checkpointBannerTimer = 1.8;
   }
 
-  // Fuel lasts ~125-150s per tank so runs feel generous and fair
+  // Very fair fuel economy
   const fuelDrain =
-    (0.42 + (sim.speedKmh / 100) * 0.32) * vehicle.fuelEfficiency * diff.fuelDrainMultiplier;
+    (0.36 + (sim.speedKmh / 100) * 0.25) * vehicle.fuelEfficiency * diff.fuelDrainMultiplier;
   sim.fuel = Math.max(0, sim.fuel - fuelDrain * dt);
 
   if (sim.fuel > 0 && sim.fuel <= 25) {
-    pushAlert(sim, 'Attention au carburant !', 'danger', 1.4);
+    pushAlert(sim, 'Carburant bas ! Attrapez un bidon vert', 'danger', 1.4);
     soundEngine.playLowFuelTick(dt);
   }
 
@@ -1028,80 +1187,98 @@ export function stepSimulation(
     const landmark = avenues[landmarkIdx];
     const bonusSec = Math.round(route.checkpointBonusSec * diff.timeMultiplier);
     sim.timeLeftSec += bonusSec;
-    const bonusPts = Math.round(250 * diff.scoreMultiplier);
+    const bonusPts = Math.round(220 * diff.scoreMultiplier);
     sim.score += bonusPts;
     sim.nextCheckpointKm += route.checkpointIntervalKm;
     sim.checkpointBannerLabel = `${landmark} · +${bonusSec}s`;
-    sim.checkpointBannerTimer = 2.6;
-    pushAlert(sim, `${landmark} atteint ! +${bonusSec}s`, 'success', 2.4);
+    sim.checkpointBannerTimer = 2.4;
+    pushAlert(sim, `${landmark} · +${bonusSec}s !`, 'success', 2.0);
     addFloatingText(sim, sim.playerX, sim.playerY - 48, `+${bonusPts} pts`, '#34D399');
     soundEngine.playCheckpoint();
   }
 
-  const paceFactor = Math.max(0.55, 1 - sim.distanceKm * 0.025);
+  // Fair, well-spaced spawn timers
+  const paceFactor = Math.max(0.68, 1 - sim.distanceKm * 0.015);
   sim.trafficSpawnTimer -= dt;
   if (sim.trafficSpawnTimer <= 0) {
     spawnTraffic(sim);
     sim.trafficSpawnTimer =
-      ((1.05 + Math.random() * 0.75) * paceFactor) /
-      (route.trafficDensity * diff.trafficMultiplier);
+      ((1.45 + Math.random() * 0.95) * paceFactor) /
+      Math.max(0.4, route.trafficDensity * diff.trafficMultiplier * levelTrafficScale);
   }
 
   sim.obstacleSpawnTimer -= dt;
   if (sim.obstacleSpawnTimer <= 0) {
     spawnObstacle(sim);
     sim.obstacleSpawnTimer =
-      ((1.85 + Math.random() * 1.15) * paceFactor) /
-      (route.obstacleFrequency * diff.obstacleMultiplier);
+      ((2.8 + Math.random() * 1.6) * paceFactor) /
+      Math.max(0.35, route.obstacleFrequency * diff.obstacleMultiplier * levelObstacleScale);
   }
 
-  sim.vendorSpawnTimer -= dt;
-  if (sim.vendorSpawnTimer <= 0) {
-    spawnCrossingVendor(sim);
-    sim.vendorSpawnTimer =
-      sim.missionId === 'protect_vendors' ? 3.5 + Math.random() * 2.0 : 5.4 + Math.random() * 3.0;
+  // Vegetable vendors ONLY spawn during Day or Rain — NEVER at night!
+  if (sim.weather !== 'night') {
+    sim.vendorSpawnTimer -= dt;
+    if (sim.vendorSpawnTimer <= 0) {
+      spawnCrossingVendor(sim);
+      const rainDelay = sim.weather === 'rain' ? 1.5 : 1.0;
+      sim.vendorSpawnTimer =
+        (sim.missionId === 'protect_vendors'
+          ? 3.8 + Math.random() * 2.0
+          : 7.2 + Math.random() * 3.8) * rainDelay;
+    }
   }
 
   sim.troublemakerSpawnTimer -= dt;
   if (sim.troublemakerSpawnTimer <= 0) {
     spawnTroublemaker(sim);
+    const nightBoost = sim.weather === 'night' ? 0.86 : 1.0;
     sim.troublemakerSpawnTimer =
-      sim.missionId === 'street_patrol' ? 2.8 + Math.random() * 1.8 : 5.0 + Math.random() * 2.8;
+      (sim.missionId === 'street_patrol'
+        ? 3.0 + Math.random() * 1.6
+        : 6.2 + Math.random() * 3.2) * nightBoost;
   }
 
   sim.fuelSpawnTimer -= dt;
   if (sim.fuelSpawnTimer <= 0) {
     spawnFuel(sim);
-    sim.fuelSpawnTimer = sim.fuel < 35 ? 5.0 + Math.random() * 2.0 : 8.5 + Math.random() * 3.2;
+    sim.fuelSpawnTimer =
+      sim.missionId === 'mining_convoy'
+        ? 5.0 + Math.random() * 1.8
+        : sim.fuel < 40
+        ? 4.6 + Math.random() * 1.6
+        : 7.6 + Math.random() * 2.6;
   }
 
   sim.coinSpawnTimer -= dt;
   if (sim.coinSpawnTimer <= 0) {
     spawnCoins(sim);
-    sim.coinSpawnTimer = 2.4 + Math.random() * 1.8;
+    sim.coinSpawnTimer =
+      sim.missionId === 'express_delivery'
+        ? 1.7 + Math.random() * 1.1
+        : 2.2 + Math.random() * 1.5;
   }
 
   sim.scenerySpawnTimer -= dt;
   if (sim.scenerySpawnTimer <= 0) {
     spawnSceneryRow(sim, SPAWN_TOP_Y - 50);
-    sim.scenerySpawnTimer = 0.22 + Math.random() * 0.12;
+    sim.scenerySpawnTimer = 0.24 + Math.random() * 0.12;
   }
 
-  // Spawn continuous segmented concrete median divider blocks (séparateur en bloc ciment)
+  // Segmented concrete median blocks with wide pass-through gaps
   sim.medianProgressPx += roadPxPerSec * dt;
-  while (sim.medianProgressPx >= 28) {
-    sim.medianProgressPx -= 28;
+  while (sim.medianProgressPx >= 30) {
+    sim.medianProgressPx -= 30;
     const spawnY = SPAWN_TOP_Y - 12;
     const nearRoundabout = sim.entities.some(
-      (ent) => ent.kind === 'roundabout' && Math.abs(ent.y - spawnY) < 160
+      (ent) => ent.kind === 'roundabout' && Math.abs(ent.y - spawnY) < 190
     );
-    if (!nearRoundabout && sim.medianBlockStep % 9 < 5) {
+    if (!nearRoundabout && sim.medianBlockStep % 12 < 4) {
       sim.entities.push({
         id: sim.nextEntityId++,
         kind: 'median_block',
         x: ARENA_WIDTH * 0.5,
         y: spawnY,
-        width: 14,
+        width: 12,
         height: 24,
         speedKmh: 0,
         lane: 1,
@@ -1118,23 +1295,25 @@ export function stepSimulation(
     }
   }
 
-  const playerHalfW = vehicle.width * 0.42;
-  const playerHalfH = vehicle.height * 0.42;
+  // Accurate, tight visual-matched hitboxes (no phantom hits before visual contact!)
+  const isBike = vehicle.category === 'moto';
+  const playerHalfW = vehicle.width * (isBike ? 0.24 : 0.28);
+  const playerHalfH = vehicle.height * (isBike ? 0.24 : 0.27);
 
   for (let i = sim.entities.length - 1; i >= 0; i--) {
     const e = sim.entities[i];
     const relSpeedKmh = sim.speedKmh - e.speedKmh;
-    const relPxPerSec = relSpeedKmh * 3.1;
+    const relPxPerSec = relSpeedKmh * 3.0;
     e.y += relPxPerSec * dt;
 
     if (e.vx) {
       e.x += e.vx * dt;
       if (!e.scattered) {
-        if (e.x < ROAD_LEFT + 16) {
-          e.x = ROAD_LEFT + 16;
+        if (e.x < ROAD_LEFT + 18) {
+          e.x = ROAD_LEFT + 18;
           e.vx = Math.abs(e.vx);
-        } else if (e.x > ROAD_RIGHT - 16) {
-          e.x = ROAD_RIGHT - 16;
+        } else if (e.x > ROAD_RIGHT - 18) {
+          e.x = ROAD_RIGHT - 18;
           e.vx = -Math.abs(e.vx);
         }
       }
@@ -1150,25 +1329,38 @@ export function stepSimulation(
 
     const dx = Math.abs(e.x - sim.playerX);
     const dy = Math.abs(e.y - sim.playerY);
-    const hitW = e.width * 0.42 + playerHalfW;
-    const hitH = e.height * 0.42 + playerHalfH;
+    const entityHalfW =
+      e.kind === 'vendor' || e.kind === 'troublemaker'
+        ? e.width * 0.24
+        : e.kind === 'pothole' || e.kind === 'roadwork'
+        ? e.width * 0.26
+        : e.width * 0.27;
+    const entityHalfH =
+      e.kind === 'vendor' || e.kind === 'troublemaker'
+        ? e.height * 0.24
+        : e.kind === 'pothole' || e.kind === 'roadwork'
+        ? e.height * 0.25
+        : e.height * 0.26;
+    const hitW = entityHalfW + playerHalfW;
+    const hitH = entityHalfH + playerHalfH;
 
     if (e.kind === 'fuel' && !e.collected) {
-      if (dx < hitW + 8 && dy < hitH + 8) {
+      // Generous magnet pickup radius for fuel
+      if (dx < hitW + 22 && dy < hitH + 22) {
         e.collected = true;
-        sim.fuel = Math.min(100, sim.fuel + 42);
+        sim.fuel = Math.min(100, sim.fuel + 45);
         const healed = sim.health < sim.maxHealth;
         if (healed) {
           sim.health = Math.min(sim.maxHealth, sim.health + 1);
         }
         sim.missionFuelPicked += 1;
-        const pts = Math.round(100 * diff.scoreMultiplier);
+        const pts = Math.round(120 * diff.scoreMultiplier);
         sim.score += pts;
         addFloatingText(
           sim,
           e.x,
           e.y,
-          healed ? '+42% Carburant · +1 Vie' : '+42% Carburant',
+          healed ? '+45% Carb. · +1 Vie' : '+45% Carburant',
           '#10B981'
         );
         spawnParticles(sim, e.x, e.y, '#10B981', 12);
@@ -1177,7 +1369,8 @@ export function stepSimulation(
         continue;
       }
     } else if (e.kind === 'coin' && !e.collected) {
-      if (dx < hitW + 8 && dy < hitH + 8) {
+      // Generous magnet pickup radius for coins
+      if (dx < hitW + 24 && dy < hitH + 24) {
         e.collected = true;
         sim.coinsCollected += 1;
         sim.missionCoins += 1;
@@ -1191,34 +1384,24 @@ export function stepSimulation(
       }
     } else if (e.kind === 'median_block') {
       if (dx < hitW && dy < hitH) {
-        // Deflect player smoothly back onto their side of the concrete block divider without instant death
+        // Gentle slide deflection off concrete median blocks — zero health lost
         const midX = ARENA_WIDTH * 0.5;
-        sim.playerX = sim.playerX < midX ? midX - hitW - 3 : midX + hitW + 3;
+        sim.playerX = sim.playerX < midX ? midX - hitW - 2 : midX + hitW + 2;
         if (!e.hit) {
           e.hit = true;
-          sim.slowTimer = Math.max(sim.slowTimer, 0.35);
-          sim.shakeTimer = Math.max(sim.shakeTimer, 0.16);
-          sim.shakeIntensity = Math.max(sim.shakeIntensity, 4);
-          sim.speedKmh = Math.max(42, sim.speedKmh * 0.86);
-          pushAlert(sim, 'Séparateur en bloc ciment ! Passez par les ouvertures', 'warning', 1.5);
-          spawnParticles(sim, sim.playerX, sim.playerY, '#CBD5E1', 8);
-          soundEngine.playHit(false);
+          sim.shakeTimer = Math.max(sim.shakeTimer, 0.1);
+          sim.shakeIntensity = Math.max(sim.shakeIntensity, 2.5);
+          sim.speedKmh = Math.max(36, sim.speedKmh * 0.94);
+          spawnParticles(sim, sim.playerX, sim.playerY, '#CBD5E1', 5);
         }
       }
-    } else if (
-      e.kind.startsWith('traffic_') ||
-      e.kind === 'vendor' ||
-      e.kind === 'troublemaker' ||
-      e.kind === 'pothole' ||
-      e.kind === 'roadwork' ||
-      e.kind === 'roundabout'
-    ) {
+    } else if (isHazardEntity(e) || e.kind === 'pothole') {
       if (e.kind === 'troublemaker' && e.scattered) continue;
 
       if (dx < hitW && dy < hitH && !e.hit) {
         if (e.kind === 'troublemaker' && sim.sirenActiveSec > 0) {
           e.scattered = true;
-          e.vx = e.x < ARENA_WIDTH * 0.5 ? -180 : 180;
+          e.vx = e.x < ARENA_WIDTH * 0.5 ? -190 : 190;
           sim.troublemakersCleared += 1;
           sim.missionTroublemakersCleared += 1;
           const pts = Math.round(250 * diff.scoreMultiplier);
@@ -1230,12 +1413,11 @@ export function stepSimulation(
 
         if (e.kind === 'pothole') {
           e.hit = true;
-          sim.slowTimer = Math.max(sim.slowTimer, 0.65);
-          sim.shakeTimer = Math.max(sim.shakeTimer, 0.2);
-          sim.shakeIntensity = Math.max(sim.shakeIntensity, 4.5);
-          sim.speedKmh = Math.max(40, sim.speedKmh * 0.82);
-          pushAlert(sim, 'Nid-de-poule ! Ralentissement', 'warning', 1.4);
-          spawnParticles(sim, sim.playerX, sim.playerY, '#A16207', 8);
+          sim.slowTimer = Math.max(sim.slowTimer, 0.45);
+          sim.shakeTimer = Math.max(sim.shakeTimer, 0.16);
+          sim.shakeIntensity = Math.max(sim.shakeIntensity, 3.5);
+          sim.speedKmh = Math.max(35, sim.speedKmh * 0.88);
+          spawnParticles(sim, sim.playerX, sim.playerY, '#A16207', 6);
           soundEngine.playHit(false);
           continue;
         }
@@ -1248,51 +1430,52 @@ export function stepSimulation(
             e.kind === 'vendor' ||
             e.kind === 'troublemaker';
           sim.health = Math.max(0, sim.health - 1);
-          sim.invulnTimer = 2.2;
-          sim.slowTimer = isHeavy ? 0.75 : 0.55;
-          sim.shakeTimer = isHeavy ? 0.3 : 0.2;
-          sim.shakeIntensity = isHeavy ? 7 : 4.5;
-          sim.speedKmh = Math.max(40, sim.speedKmh * (isHeavy ? 0.62 : 0.78));
+          // 2.8 seconds of post-hit invulnerability prevents unfair double-hits
+          sim.invulnTimer = 2.8;
+          sim.slowTimer = isHeavy ? 0.55 : 0.4;
+          sim.shakeTimer = isHeavy ? 0.25 : 0.16;
+          sim.shakeIntensity = isHeavy ? 5.5 : 3.5;
+          sim.speedKmh = Math.max(36, sim.speedKmh * (isHeavy ? 0.72 : 0.84));
 
           if (e.kind === 'troublemaker') {
-            sim.score = Math.max(0, sim.score - 100);
+            sim.score = Math.max(0, sim.score - 60);
           }
 
           const threatName = route.threatName;
           const hitMsg =
             e.kind === 'troublemaker'
-              ? `Agression ${threatName} ! -100 pts volés !`
+              ? `Choc ${threatName} ! Utilisez la Sirène`
               : e.kind === 'vendor'
               ? 'Attention aux vendeuses !'
               : e.kind === 'roadwork'
               ? 'Choc : Zone de chantier !'
               : e.kind === 'roundabout'
-              ? 'Choc : Bordure du rond-point !'
-              : 'Collision !';
+              ? 'Bordure du rond-point !'
+              : 'Collision ! (-1 Vie)';
 
-          pushAlert(sim, hitMsg, 'danger', 1.9);
+          pushAlert(sim, hitMsg, 'danger', 1.7);
           addFloatingText(sim, sim.playerX, sim.playerY - 35, '-1 Vie', '#EF4444');
-          spawnParticles(sim, sim.playerX, sim.playerY, isHeavy ? '#F97316' : '#A16207', 16);
+          spawnParticles(sim, sim.playerX, sim.playerY, isHeavy ? '#F97316' : '#A16207', 14);
           soundEngine.playHit(isHeavy);
 
           if (e.kind.startsWith('traffic_')) {
-            e.speedKmh = Math.max(15, e.speedKmh * 0.5);
+            e.speedKmh = Math.max(15, e.speedKmh * 0.55);
           }
         }
       } else if (
         (e.kind.startsWith('traffic_') || e.kind === 'vendor' || e.kind === 'troublemaker') &&
         !e.nearMissed &&
         !e.hit &&
-        dy < hitH + 14 &&
+        dy < hitH + 22 &&
         dx >= hitW &&
-        dx < hitW + 24
+        dx < hitW + 32
       ) {
         e.nearMissed = true;
         if (e.kind === 'vendor') {
           sim.missionVendorsSafe += 1;
         }
         const bonus = Math.round(
-          (e.kind === 'troublemaker' ? 85 : e.kind === 'vendor' ? 65 : 45) * diff.scoreMultiplier
+          (e.kind === 'troublemaker' ? 95 : e.kind === 'vendor' ? 75 : 55) * diff.scoreMultiplier
         );
         sim.score += bonus;
         addFloatingText(
@@ -1311,8 +1494,7 @@ export function stepSimulation(
     }
   }
 
-  evaluateMissionProgress(sim);
-
+  // Update score & particles before checking completion
   if (sim.score > sim.highScore) {
     sim.highScore = Math.floor(sim.score);
   }
@@ -1334,6 +1516,69 @@ export function stepSimulation(
 
   soundEngine.updateEngine(sim.speedKmh, true);
 
+  // Check 100-Level Mission Victory!
+  if (checkMissionComplete(sim)) {
+    sim.finished = true;
+    sim.missionsCompleted += 1;
+    const runScore = Math.floor(sim.score);
+    const levelRewardPoints = Math.round(sim.levelConfig.rewardPoints * diff.scoreMultiplier);
+    const totalEarnedPoints = runScore + levelRewardPoints;
+    const newWalletBalance = addWalletPoints(totalEarnedPoints);
+
+    const prevUnlocked = getHighestUnlockedLevel();
+    const nextLevel = sim.level < TOTAL_LEVELS ? sim.level + 1 : null;
+    const unlockedNewLevel = nextLevel !== null && nextLevel > prevUnlocked;
+    if (nextLevel !== null) {
+      unlockUpToLevel(nextLevel);
+    }
+
+    const hpRatio = sim.health / Math.max(1, sim.maxHealth);
+    const stars: 1 | 2 | 3 = hpRatio >= 0.8 ? 3 : hpRatio >= 0.45 ? 2 : 1;
+    saveLevelStar(sim.level, stars);
+
+    if (totalEarnedPoints > sim.previousHighScore) {
+      saveHighScore(totalEarnedPoints);
+      sim.highScore = totalEarnedPoints;
+    }
+
+    recordLeaderboardRun({
+      playerName: sim.playerName || 'Pilote',
+      score: totalEarnedPoints,
+      distanceKm: Number(sim.distanceKm.toFixed(2)),
+      routeId: sim.routeId,
+      vehicleId: sim.vehicleId,
+      levelReached: sim.level,
+      missionsCompleted: sim.missionsCompleted,
+    });
+
+    soundEngine.playMissionComplete();
+
+    return {
+      kind: 'level_complete',
+      summary: {
+        playerName: sim.playerName,
+        level: sim.level,
+        nextLevel,
+        unlockedNewLevel,
+        chapterName: sim.levelConfig.chapterName,
+        levelTitle: sim.levelConfig.title,
+        routeId: sim.routeId,
+        weather: sim.weather,
+        vehicleId: sim.vehicleId,
+        runScore,
+        levelRewardPoints,
+        totalEarnedPoints,
+        newWalletBalance,
+        distanceKm: Number(sim.distanceKm.toFixed(2)),
+        coinsCollected: sim.coinsCollected,
+        troublemakersCleared: sim.troublemakersCleared,
+        healthRemaining: sim.health,
+        maxHealth: sim.maxHealth,
+        stars,
+      },
+    };
+  }
+
   let reason: GameOverReason | null = null;
   if (sim.health <= 0) {
     reason = 'collision';
@@ -1344,8 +1589,12 @@ export function stepSimulation(
   }
 
   if (reason) {
+    sim.finished = true;
     sim.gameOverReason = reason;
     const finalScore = Math.floor(sim.score);
+    // Still reward the player's earned points into their shop wallet!
+    const earnedWalletPoints = Math.max(0, Math.floor(finalScore * 0.75));
+    const newWalletBalance = addWalletPoints(earnedWalletPoints);
     const isNewRecord = finalScore > sim.previousHighScore;
     if (isNewRecord) {
       saveHighScore(finalScore);
@@ -1357,24 +1606,33 @@ export function stepSimulation(
       distanceKm: Number(sim.distanceKm.toFixed(2)),
       routeId: sim.routeId,
       vehicleId: sim.vehicleId,
+      levelReached: sim.level,
       missionsCompleted: sim.missionsCompleted,
     });
     soundEngine.playGameOver();
 
     return {
-      playerName: sim.playerName,
-      reason,
-      score: finalScore,
-      previousHighScore: sim.previousHighScore,
-      isNewRecord,
-      distanceKm: Number(sim.distanceKm.toFixed(2)),
-      coinsCollected: sim.coinsCollected,
-      missionsCompleted: sim.missionsCompleted,
-      troublemakersCleared: sim.troublemakersCleared,
-      routeId: sim.routeId,
-      vehicleId: sim.vehicleId,
-      difficultyId: sim.difficultyId,
-      checkpointsPassed: sim.checkpointsPassed,
+      kind: 'game_over',
+      summary: {
+        playerName: sim.playerName,
+        reason,
+        level: sim.level,
+        isFreeRoam: sim.isFreeRoam,
+        weather: sim.weather,
+        score: finalScore,
+        earnedWalletPoints,
+        newWalletBalance,
+        previousHighScore: sim.previousHighScore,
+        isNewRecord,
+        distanceKm: Number(sim.distanceKm.toFixed(2)),
+        coinsCollected: sim.coinsCollected,
+        missionsCompleted: sim.missionsCompleted,
+        troublemakersCleared: sim.troublemakersCleared,
+        routeId: sim.routeId,
+        vehicleId: sim.vehicleId,
+        difficultyId: sim.difficultyId,
+        checkpointsPassed: sim.checkpointsPassed,
+      },
     };
   }
 
@@ -1394,9 +1652,13 @@ export function getHudSnapshot(sim: GameSimulation): HudSnapshot {
   return {
     playerName: sim.playerName,
     routeId: sim.routeId,
+    weather: sim.weather,
+    level: sim.level,
+    isFreeRoam: sim.isFreeRoam,
     cameraMode: sim.cameraMode,
     score: Math.floor(sim.score),
     highScore: Math.max(sim.highScore, Math.floor(sim.score)),
+    walletPoints: sim.walletBasePoints + Math.floor(sim.score),
     distanceKm: sim.distanceKm,
     speedKmh: Math.round(sim.speedKmh),
     speedModifierPct: Math.round(sim.speedThrottle * 100),
@@ -1423,3 +1685,6 @@ export function getHudSnapshot(sim: GameSimulation): HudSnapshot {
     sirenCooldownSec: sim.sirenCooldownSec,
   };
 }
+
+// Keep unused reference cleanly exported if needed by callers
+export { MISSIONS, MISSION_ORDER };

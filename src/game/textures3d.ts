@@ -328,103 +328,128 @@ export function createProceduralTextureSet(
     return tex;
   });
 
-  // 9. Panneaux Publicitaires (Billboards)
+  // 9. Panneaux Publicitaires (Billboards — high-contrast 1024x512 for razor-sharp readability)
   const billboardSpecs = isKolwezi
     ? [
+        { bg: '#13213C', accent: '#FACC15', title: 'FAMILLE KALEND NGUZ', sub: 'RÉSIDENCE · JEAN-CLAUDE', tag: 'ROUTE DE KOLWEZI · LUALABA' },
+        { bg: '#064E3B', accent: '#4ADE80', title: 'PHARMACIE JOËL', sub: 'MUKATSHILAND · 24H/24', tag: 'SANTÉ & PRODUITS MÉDICAUX' },
+        { bg: '#1E1B4B', accent: '#F59E0B', title: 'FABRICE MUZANG', sub: "BOUTIQUE D'HABILLEMENT", tag: 'MODE · PRÊT-À-PORTER · STYLE' },
+        { bg: '#0C2444', accent: '#38BDF8', title: 'ATELIER MUJING IRUNG', sub: 'ÉLECTROMÉCANICIEN PRO', tag: 'ÉLECTRICITÉ & MÉCANIQUE' },
         { bg: '#1D4ED8', accent: '#FACC15', title: 'SMART SOLUTION', sub: 'KOLWEZI · APPS & SITES WEB', tag: '+243 977 811 446' },
         { bg: '#DC2626', accent: '#FFFFFF', title: 'AIRTEL MONEY', sub: 'ENVOI & RETRAIT INSTANTANÉ', tag: 'PARTOUT AU LUALABA' },
-        { bg: '#B45309', accent: '#FEF08A', title: 'KATANGA MINING', sub: 'LOGISTIQUE & TRANSPORT LOURD', tag: 'KOLWEZI ↔ LUBUMBASHI' },
-        { bg: '#047857', accent: '#FACC15', title: 'MOTO WEWA SÉCURITÉ', sub: 'GILET RÉFLÉCHISSANT OBLIGATOIRE', tag: 'ROULEZ PRUDENTS' },
       ]
     : [
+        { bg: '#064E3B', accent: '#4ADE80', title: 'PHARMACIE JOËL', sub: 'MUKATSHILAND · 24H/24', tag: 'SANTÉ & PRODUITS MÉDICAUX' },
+        { bg: '#1E1B4B', accent: '#F59E0B', title: 'FABRICE MUZANG', sub: "BOUTIQUE D'HABILLEMENT", tag: 'MODE · PRÊT-À-PORTER · STYLE' },
+        { bg: '#0C2444', accent: '#38BDF8', title: 'ATELIER MUJING IRUNG', sub: 'ÉLECTROMÉCANICIEN PRO', tag: 'ÉLECTRICITÉ & MÉCANIQUE' },
         { bg: '#1D4ED8', accent: '#FACC15', title: 'SMART SOLUTION', sub: 'SOLUTIONS LOGICIELS · RDC', tag: '100% HORS-LIGNE' },
         { bg: '#DC2626', accent: '#FEF08A', title: 'M-PESA · VODACOM', sub: 'PAIEMENT RAPIDE EN VILLE', tag: 'LUBUMBASHI CENTRE' },
-        { bg: '#1E293B', accent: '#FACC15', title: 'BIÈRE SIMBA · KATANGA', sub: 'FIERTÉ DU HAUT-KATANGA', tag: 'FRAÎCHEUR LOCALE' },
         { bg: '#EA580C', accent: '#FFFFFF', title: 'ORANGE 4G+ LUSHI', sub: 'RÉSEAU ULTRA RAPIDE', tag: 'AV. LUMUMBA & KENYA' },
       ];
 
   const billboardMaps = billboardSpecs.map((bb) => {
     const c = document.createElement('canvas');
-    c.width = 512;
-    c.height = 256;
+    c.width = 1024;
+    c.height = 512;
     const ctx = c.getContext('2d')!;
 
     ctx.fillStyle = bb.bg;
-    ctx.fillRect(0, 0, 512, 256);
+    ctx.fillRect(0, 0, 1024, 512);
 
-    // Diagonal DRC-style graphic stripe
+    // Subtle top sheen
+    const sheen = ctx.createLinearGradient(0, 0, 0, 360);
+    sheen.addColorStop(0, 'rgba(255,255,255,0.12)');
+    sheen.addColorStop(1, 'rgba(0,0,0,0.08)');
+    ctx.fillStyle = sheen;
+    ctx.fillRect(0, 0, 1024, 360);
+
+    // Bold bottom accent banner
     ctx.fillStyle = bb.accent;
     ctx.beginPath();
-    ctx.moveTo(0, 210);
-    ctx.lineTo(512, 165);
-    ctx.lineTo(512, 256);
-    ctx.lineTo(0, 256);
+    ctx.moveTo(0, 396);
+    ctx.lineTo(1024, 360);
+    ctx.lineTo(1024, 512);
+    ctx.lineTo(0, 512);
     ctx.closePath();
     ctx.fill();
 
-    // Inner border
-    ctx.strokeStyle = 'rgba(255,255,255,0.45)';
-    ctx.lineWidth = 6;
-    ctx.strokeRect(10, 10, 492, 236);
+    // Crisp outer frame border
+    ctx.strokeStyle = bb.accent;
+    ctx.lineWidth = 16;
+    ctx.strokeRect(14, 14, 996, 484);
 
-    ctx.fillStyle = '#FFFFFF';
-    ctx.font = '900 44px sans-serif';
+    // Title with dark drop shadow for instant readability at speed
     ctx.textAlign = 'center';
-    ctx.fillText(bb.title, 256, 86, 460);
+    ctx.textBaseline = 'middle';
+    ctx.shadowColor = 'rgba(0,0,0,0.65)';
+    ctx.shadowBlur = 12;
+    ctx.shadowOffsetY = 6;
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = '900 84px system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
+    ctx.fillText(bb.title, 512, 168, 920);
 
-    ctx.fillStyle = '#F8FAFC';
-    ctx.font = 'bold 24px sans-serif';
-    ctx.fillText(bb.sub, 256, 134, 460);
+    // Subtitle
+    ctx.shadowBlur = 6;
+    ctx.shadowOffsetY = 3;
+    ctx.fillStyle = '#FEF9C3';
+    ctx.font = '800 50px system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
+    ctx.fillText(bb.sub, 512, 276, 920);
 
-    ctx.fillStyle = '#0F172A';
-    ctx.font = '900 26px sans-serif';
-    ctx.fillText(bb.tag, 256, 228, 460);
+    // Bottom tag on bright accent bar
+    ctx.shadowBlur = 0;
+    ctx.shadowOffsetY = 0;
+    ctx.fillStyle = '#0B1120';
+    ctx.font = '900 48px system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
+    ctx.fillText(bb.tag, 512, 444, 920);
 
     const tex = new THREE.CanvasTexture(c);
     tex.colorSpace = THREE.SRGBColorSpace;
-    tex.anisotropy = aniso;
+    tex.anisotropy = Math.max(4, aniso);
+    tex.needsUpdate = true;
     return tex;
   });
 
-  // 10. Cached Street Sign / Pancarte Textures
+  // 10. Cached Street Sign / Pancarte Textures (crisp 512x256)
   const signCache = new Map<string, THREE.CanvasTexture>();
   const getSignTexture = (label: string, kolweziMode: boolean): THREE.CanvasTexture => {
-    const clean = (label || (kolweziMode ? 'BD MZEE KABILA' : 'AV. LUMUMBA')).toUpperCase().slice(0, 20);
+    const clean = (label || (kolweziMode ? 'BD MZEE KABILA' : 'AV. LUMUMBA')).toUpperCase().slice(0, 22);
     const cacheKey = `${kolweziMode ? 'KW' : 'LU'}:${clean}`;
     const existing = signCache.get(cacheKey);
     if (existing) return existing;
 
     const c = document.createElement('canvas');
-    c.width = 256;
-    c.height = 128;
+    c.width = 512;
+    c.height = 256;
     const ctx = c.getContext('2d')!;
 
     ctx.fillStyle = kolweziMode ? '#047857' : '#065F46';
-    ctx.fillRect(0, 0, 256, 128);
+    ctx.fillRect(0, 0, 512, 256);
 
     ctx.strokeStyle = '#FFFFFF';
-    ctx.lineWidth = 6;
-    ctx.strokeRect(6, 6, 244, 116);
+    ctx.lineWidth = 12;
+    ctx.strokeRect(12, 12, 488, 232);
 
     // Yellow DRC route badge top
     ctx.fillStyle = '#FACC15';
-    ctx.fillRect(16, 14, 72, 24);
+    ctx.fillRect(32, 28, 160, 48);
     ctx.fillStyle = '#0F172A';
-    ctx.font = '900 15px sans-serif';
+    ctx.font = '900 28px system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText(kolweziMode ? 'LUALABA' : 'LUSHI', 52, 31);
+    ctx.textBaseline = 'middle';
+    ctx.fillText(kolweziMode ? 'LUALABA' : 'LUSHI', 112, 52);
 
     ctx.fillStyle = '#FFFFFF';
-    ctx.font = 'bold 24px sans-serif';
-    ctx.fillText(clean, 128, 80, 224);
+    ctx.font = '900 48px system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
+    ctx.fillText(clean, 256, 152, 448);
 
     ctx.fillStyle = '#CBD5E1';
-    ctx.font = 'bold 14px sans-serif';
-    ctx.fillText('R.D. CONGO · KATANGA →', 128, 108);
+    ctx.font = 'bold 26px system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
+    ctx.fillText('R.D. CONGO · KATANGA →', 256, 212);
 
     const tex = new THREE.CanvasTexture(c);
     tex.colorSpace = THREE.SRGBColorSpace;
-    tex.anisotropy = aniso;
+    tex.anisotropy = Math.max(4, aniso);
+    tex.needsUpdate = true;
     signCache.set(cacheKey, tex);
     return tex;
   };

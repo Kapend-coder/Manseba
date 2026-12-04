@@ -1,9 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { GameHud } from './components/GameHud';
 import { GameOverModal } from './components/GameOverModal';
+import { HowToPlayModal } from './components/HowToPlayModal';
+import { LevelCompleteModal } from './components/LevelCompleteModal';
 import { PauseModal } from './components/PauseModal';
+import {
+  PrivacyConsentModal,
+  hasAcceptedPrivacyPolicy,
+  savePrivacyPolicyAccepted,
+} from './components/PrivacyConsentModal';
 import { SettingsAboutModal } from './components/SettingsAboutModal';
-import { StartScreen } from './components/StartScreen';
+import { StartScreen, StartScreenTab } from './components/StartScreen';
 import { TouchControls } from './components/TouchControls';
 import { soundEngine } from './game/audio';
 import {
@@ -11,17 +18,25 @@ import {
   ARENA_WIDTH,
   GYRO_STORAGE_KEY,
   MUSIC_STORAGE_KEY,
+  VEHICLES,
   clearSavedHighScore,
+  getHighestUnlockedLevel,
+  getLevelConfig,
+  getOwnedVehicles,
   getSavedHighScore,
   getSavedLeaderboard,
+  getSavedLevelStars,
   getSavedPlayerName,
+  getSavedWalletPoints,
+  saveOwnedVehicles,
   savePlayerName,
+  saveWalletPoints,
 } from './game/constants';
 import {
   GameSimulation,
-  adjustSimulationThrottle,
   createSimulation,
   getHudSnapshot,
+  setSimulationWeather,
   stepSimulation,
   triggerSiren,
 } from './game/engine';
@@ -34,12 +49,15 @@ import {
   HudSnapshot,
   InputState,
   LeaderboardEntry,
-  MissionId,
+  LevelCompleteSummary,
   RouteId,
   VehicleId,
+  WeatherMode,
+  WeatherPreference,
 } from './game/types';
 
 const CAMERA_MODES: CameraMode[] = ['chase', 'hood', 'aerial'];
+const WEATHER_MODES: WeatherMode[] = ['day', 'rain', 'night'];
 
 function getSavedFlag(key: string, defaultValue: boolean): boolean {
   try {
@@ -64,11 +82,22 @@ function saveFlag(key: string, value: boolean): void {
 
 export default function App() {
   const [gameState, setGameState] = useState<GameState>('TITLE_MENU');
+  const [menuTab, setMenuTab] = useState<StartScreenTab>('niveaux');
   const [playerName, setPlayerName] = useState<string>(() => getSavedPlayerName());
-  const [routeId, setRouteId] = useState<RouteId>('lubumbashi');
+  const [highestUnlockedLevel, setHighestUnlockedLevel] = useState<number>(() =>
+    getHighestUnlockedLevel()
+  );
+  const [selectedLevel, setSelectedLevel] = useState<number>(() => getHighestUnlockedLevel());
+  const [levelStars, setLevelStars] = useState<Record<number, number>>(() => getSavedLevelStars());
+  const [isFreeRoam, setIsFreeRoam] = useState<boolean>(false);
+  const [routeId, setRouteId] = useState<RouteId>(
+    () => getLevelConfig(getHighestUnlockedLevel()).routeId
+  );
+  const [weatherPreference, setWeatherPreference] = useState<WeatherPreference>('auto');
+  const [walletPoints, setWalletPoints] = useState<number>(() => getSavedWalletPoints());
+  const [ownedVehicles, setOwnedVehicles] = useState<VehicleId[]>(() => getOwnedVehicles());
   const [vehicleId, setVehicleId] = useState<VehicleId>('moto');
-  const [difficultyId, setDifficultyId] = useState<DifficultyId>('normal');
-  const [missionId, setMissionId] = useState<MissionId>('express_delivery');
+  const [difficultyId, setDifficultyId] = useState<DifficultyId>('facile');
   const [cameraMode, setCameraMode] = useState<CameraMode>('chase');
   const [highScore, setHighScore] = useState<number>(() => getSavedHighScore());
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>(() => getSavedLeaderboard());
@@ -80,8 +109,14 @@ export default function App() {
     getSavedFlag(GYRO_STORAGE_KEY, true)
   );
   const [gameOverSummary, setGameOverSummary] = useState<GameOverSummary | null>(null);
+  const [levelCompleteSummary, setLevelCompleteSummary] = useState<LevelCompleteSummary | null>(
+    null
+  );
   const [hud, setHud] = useState<HudSnapshot | null>(null);
   const [settingsModalTab, setSettingsModalTab] = useState<'settings' | 'about' | null>(null);
+  const [showHowToPlay, setShowHowToPlay] = useState<boolean>(false);
+  const [privacyAccepted, setPrivacyAccepted] = useState<boolean>(() => hasAcceptedPrivacyPolicy());
+  const [showPrivacyViewer, setShowPrivacyViewer] = useState<boolean>(false);
   const [runSeed, setRunSeed] = useState<number>(0);
 
   const canvasMountRef = useRef<HTMLDivElement | null>(null);
@@ -91,6 +126,7 @@ export default function App() {
   const activePointerIdRef = useRef<number | null>(null);
   const gyroRawAngleRef = useRef<number>(0);
   const gyroZeroOffsetRef = useRef<number>(0);
+  const gyroNeedsAutoZeroRef = useRef<boolean>(false);
   const smoothedTiltRef = useRef<number>(0);
 
   const inputRef = useRef<InputState>({
@@ -145,6 +181,36 @@ export default function App() {
     savePlayerName(cleaned);
   }, []);
 
+  const handleSelectLevel = useCallback(
+    (level: number) => {
+      // Enforce sequential 1 -> 100 unlock rule
+      if (level < 1 || level > highestUnlockedLevel) return;
+      setSelectedLevel(level);
+    },
+    [highestUnlockedLevel]
+  );
+
+  const handleBuyVehicle = useCallback(
+    (id: VehicleId): boolean => {
+      const cfg = VEHICLES[id];
+      if (!cfg) return false;
+      if (ownedVehicles.includes(id)) {
+        setVehicleId(id);
+        return true;
+      }
+      if (walletPoints < cfg.price) return false;
+      const nextWallet = saveWalletPoints(walletPoints - cfg.price);
+      const nextOwned = saveOwnedVehicles([...ownedVehicles, id]);
+      setWalletPoints(nextWallet);
+      setOwnedVehicles(nextOwned);
+      setVehicleId(id);
+      soundEngine.unlock();
+      soundEngine.playMissionComplete();
+      return true;
+    },
+    [ownedVehicles, walletPoints]
+  );
+
   const handleCycleCamera = useCallback(() => {
     setCameraMode((prev) => {
       const idx = CAMERA_MODES.indexOf(prev);
@@ -157,6 +223,14 @@ export default function App() {
     });
   }, []);
 
+  const handleCycleWeather = useCallback(() => {
+    if (!simRef.current) return;
+    const idx = WEATHER_MODES.indexOf(simRef.current.weather);
+    const next = WEATHER_MODES[(idx + 1) % WEATHER_MODES.length];
+    setSimulationWeather(simRef.current, next);
+    setHud(getHudSnapshot(simRef.current));
+  }, []);
+
   const handleTriggerSiren = useCallback(() => {
     if (simRef.current && gameStateRef.current === 'PLAYING') {
       soundEngine.unlock();
@@ -165,52 +239,82 @@ export default function App() {
     }
   }, []);
 
-  const startRace = useCallback(() => {
-    soundEngine.unlock();
-    soundEngine.setMuted(muted);
-    soundEngine.setMusicEnabled(musicEnabled);
-    soundEngine.startMusic();
-    if (gyroEnabled) {
-      void requestGyroPermissionIfNeeded();
-    }
-    gyroZeroOffsetRef.current = 0;
-    smoothedTiltRef.current = 0;
-    resetInputs();
-    setGameOverSummary(null);
-    setSettingsModalTab(null);
+  const launchRace = useCallback(
+    (opts?: { level?: number; route?: RouteId; freeRoam?: boolean }) => {
+      // Request iOS/mobile tilt permission synchronously inside the user gesture
+      if (gyroEnabled) {
+        void requestGyroPermissionIfNeeded();
+      }
+      const targetFreeRoam = opts?.freeRoam ?? isFreeRoam;
+      const targetLevel = Math.min(getHighestUnlockedLevel(), opts?.level ?? selectedLevel);
+      const targetRoute = opts?.route ?? routeId;
 
-    const activePilot = playerName.trim();
-    if (activePilot !== playerName) {
-      setPlayerName(activePilot);
-    }
-    savePlayerName(activePilot);
+      soundEngine.unlock();
+      soundEngine.setMuted(muted);
+      soundEngine.setMusicEnabled(musicEnabled);
+      soundEngine.setLevel(targetLevel);
+      soundEngine.startMusic(targetLevel);
+      gyroZeroOffsetRef.current = 0;
+      gyroNeedsAutoZeroRef.current = true;
+      smoothedTiltRef.current = 0;
+      resetInputs();
+      setGameOverSummary(null);
+      setLevelCompleteSummary(null);
+      setSettingsModalTab(null);
+      setShowHowToPlay(false);
 
-    const sim = createSimulation(
-      activePilot,
-      routeId,
-      vehicleId,
-      difficultyId,
-      missionId,
+      const activePilot = playerName.trim();
+      if (activePilot !== playerName) {
+        setPlayerName(activePilot);
+      }
+      savePlayerName(activePilot);
+
+      const safeVehicle = ownedVehicles.includes(vehicleId) ? vehicleId : 'moto';
+      const weatherOverride = weatherPreference === 'auto' ? undefined : weatherPreference;
+
+      const sim = createSimulation(
+        activePilot,
+        targetRoute,
+        safeVehicle,
+        difficultyId,
+        targetLevel,
+        targetFreeRoam,
+        weatherOverride,
+        cameraMode,
+        ARENA_HEIGHT
+      );
+      simRef.current = sim;
+      setHud(getHudSnapshot(sim));
+      setRunSeed((n) => n + 1);
+      setGameState('PLAYING');
+    },
+    [
       cameraMode,
-      ARENA_HEIGHT
-    );
-    simRef.current = sim;
-    setHud(getHudSnapshot(sim));
-    setRunSeed((n) => n + 1);
-    setGameState('PLAYING');
-  }, [
-    cameraMode,
-    difficultyId,
-    gyroEnabled,
-    missionId,
-    musicEnabled,
-    muted,
-    playerName,
-    requestGyroPermissionIfNeeded,
-    resetInputs,
-    routeId,
-    vehicleId,
-  ]);
+      difficultyId,
+      gyroEnabled,
+      isFreeRoam,
+      musicEnabled,
+      muted,
+      ownedVehicles,
+      playerName,
+      requestGyroPermissionIfNeeded,
+      resetInputs,
+      routeId,
+      selectedLevel,
+      vehicleId,
+      weatherPreference,
+    ]
+  );
+
+  const handleNextLevel = useCallback(() => {
+    if (!levelCompleteSummary?.nextLevel) return;
+    const nextLvl = levelCompleteSummary.nextLevel;
+    const nextCfg = getLevelConfig(nextLvl);
+    setSelectedLevel(nextLvl);
+    setRouteId(nextCfg.routeId);
+    setIsFreeRoam(false);
+    launchRace({ level: nextLvl, route: nextCfg.routeId, freeRoam: false });
+  }, [launchRace, levelCompleteSummary]);
 
   const handleToggleMute = useCallback(() => {
     setMuted((prev) => {
@@ -235,18 +339,16 @@ export default function App() {
       const next = !prev;
       saveFlag(GYRO_STORAGE_KEY, next);
       if (next) {
+        gyroNeedsAutoZeroRef.current = true;
+        smoothedTiltRef.current = 0;
         void requestGyroPermissionIfNeeded();
       } else {
+        smoothedTiltRef.current = 0;
         inputRef.current.tiltSteer = null;
       }
       return next;
     });
   }, [requestGyroPermissionIfNeeded]);
-
-  const handleCalibrateGyro = useCallback(() => {
-    gyroZeroOffsetRef.current = gyroRawAngleRef.current;
-    inputRef.current.tiltSteer = 0;
-  }, []);
 
   const handleResetHighScore = useCallback(() => {
     clearSavedHighScore();
@@ -281,19 +383,28 @@ export default function App() {
     setSettingsModalTab('settings');
   }, [gameState, resetInputs]);
 
-  const handleBackToMenu = useCallback(() => {
-    soundEngine.stopEngine();
-    soundEngine.stopMusic();
-    resetInputs();
-    simRef.current = null;
-    setGameOverSummary(null);
-    setSettingsModalTab(null);
-    setHighScore(getSavedHighScore());
-    setLeaderboard(getSavedLeaderboard());
-    setGameState('TITLE_MENU');
-  }, [resetInputs]);
+  const handleBackToMenu = useCallback(
+    (tab: StartScreenTab = 'niveaux') => {
+      soundEngine.stopEngine();
+      soundEngine.stopMusic();
+      resetInputs();
+      simRef.current = null;
+      setGameOverSummary(null);
+      setLevelCompleteSummary(null);
+      setSettingsModalTab(null);
+      setHighScore(getSavedHighScore());
+      setLeaderboard(getSavedLeaderboard());
+      setWalletPoints(getSavedWalletPoints());
+      setHighestUnlockedLevel(getHighestUnlockedLevel());
+      setLevelStars(getSavedLevelStars());
+      setOwnedVehicles(getOwnedVehicles());
+      setMenuTab(tab);
+      setGameState('TITLE_MENU');
+    },
+    [resetInputs]
+  );
 
-  // Keyboard controls (steering, throttle, siren E, 3D camera C, pause)
+  // Keyboard controls (steering, boost/brake, siren E, weather M, camera C, pause)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (settingsModalTab) {
@@ -314,6 +425,9 @@ export default function App() {
       if (key === 'c') {
         e.preventDefault();
         handleCycleCamera();
+      } else if (key === 'm') {
+        e.preventDefault();
+        handleCycleWeather();
       } else if (key === 'e' || e.key === 'Shift') {
         e.preventDefault();
         handleTriggerSiren();
@@ -325,16 +439,10 @@ export default function App() {
         e.preventDefault();
         inputRef.current.right = true;
         inputRef.current.pointerSteerX = null;
-      } else if (
-        e.key === 'ArrowUp' ||
-        key === 'w' ||
-        key === 'z' ||
-        e.key === '+' ||
-        e.key === '='
-      ) {
+      } else if (e.key === 'ArrowUp' || key === 'w' || key === 'z') {
         e.preventDefault();
         inputRef.current.accelerate = true;
-      } else if (e.key === 'ArrowDown' || key === 's' || e.key === '-') {
+      } else if (e.key === 'ArrowDown' || key === 's') {
         e.preventDefault();
         inputRef.current.brake = true;
       }
@@ -346,15 +454,9 @@ export default function App() {
         inputRef.current.left = false;
       } else if (e.key === 'ArrowRight' || key === 'd') {
         inputRef.current.right = false;
-      } else if (
-        e.key === 'ArrowUp' ||
-        key === 'w' ||
-        key === 'z' ||
-        e.key === '+' ||
-        e.key === '='
-      ) {
+      } else if (e.key === 'ArrowUp' || key === 'w' || key === 'z') {
         inputRef.current.accelerate = false;
-      } else if (e.key === 'ArrowDown' || key === 's' || e.key === '-') {
+      } else if (e.key === 'ArrowDown' || key === 's') {
         inputRef.current.brake = false;
       }
     };
@@ -365,9 +467,16 @@ export default function App() {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
     };
-  }, [gameState, handleCycleCamera, handlePause, handleTriggerSiren, settingsModalTab]);
+  }, [
+    gameState,
+    handleCycleCamera,
+    handleCycleWeather,
+    handlePause,
+    handleTriggerSiren,
+    settingsModalTab,
+  ]);
 
-  // Mount & drive Three.js WebGL 3D world when race starts
+  // Mount & drive Three.js WebGL world when race starts
   useEffect(() => {
     if (gameState === 'TITLE_MENU' || runSeed === 0) {
       soundEngine.stopEngine();
@@ -382,7 +491,8 @@ export default function App() {
       mount,
       initialSim.routeId,
       initialSim.vehicleId,
-      initialSim.playerName
+      initialSim.playerName,
+      initialSim.weather
     );
     scene3dRef.current = scene3d;
 
@@ -432,12 +542,24 @@ export default function App() {
       const sim = simRef.current;
       if (sim) {
         if (gameStateRef.current === 'PLAYING') {
-          const endSummary = stepSimulation(sim, dt, inputRef.current);
-          if (endSummary) {
+          const outcome = stepSimulation(sim, dt, inputRef.current);
+          if (outcome?.kind === 'level_complete') {
+            soundEngine.stopEngine();
             setHud(getHudSnapshot(sim));
-            setHighScore(Math.max(getSavedHighScore(), endSummary.score));
+            setWalletPoints(outcome.summary.newWalletBalance);
+            setHighestUnlockedLevel(getHighestUnlockedLevel());
+            setLevelStars(getSavedLevelStars());
+            setHighScore(getSavedHighScore());
             setLeaderboard(getSavedLeaderboard());
-            setGameOverSummary(endSummary);
+            setLevelCompleteSummary(outcome.summary);
+            setGameState('LEVEL_COMPLETE');
+          } else if (outcome?.kind === 'game_over') {
+            soundEngine.stopEngine();
+            setHud(getHudSnapshot(sim));
+            setWalletPoints(outcome.summary.newWalletBalance);
+            setHighScore(Math.max(getSavedHighScore(), outcome.summary.score));
+            setLeaderboard(getSavedLeaderboard());
+            setGameOverSummary(outcome.summary);
             setGameState('GAME_OVER');
           } else {
             hudSyncAccum += dt;
@@ -477,13 +599,13 @@ export default function App() {
 
   useEffect(() => {
     if (gameState === 'PLAYING') {
-      soundEngine.startMusic();
+      soundEngine.startMusic(simRef.current?.level);
     } else {
       soundEngine.stopMusic();
     }
   }, [gameState]);
 
-  // Phone tilt steering (DeviceOrientationEvent: tilt right -> steer right, tilt left -> steer left)
+  // Smooth, gentle phone tilt steering (DeviceOrientationEvent)
   useEffect(() => {
     if (gameState !== 'PLAYING' || !gyroEnabled || typeof window === 'undefined') {
       inputRef.current.tiltSteer = null;
@@ -508,16 +630,20 @@ export default function App() {
       }
 
       gyroRawAngleRef.current = rawTilt;
+      if (gyroNeedsAutoZeroRef.current) {
+        // Clamp auto-zero offset to realistic holding tilt so an extreme initial angle never locks steering
+        gyroZeroOffsetRef.current = Math.max(-18, Math.min(18, rawTilt));
+        gyroNeedsAutoZeroRef.current = false;
+      }
       const delta = rawTilt - gyroZeroOffsetRef.current;
-      const deadzone = 5.5;
+      const deadzone = 6.0;
       let targetSteer = 0;
       if (Math.abs(delta) > deadzone) {
         const effective = Math.sign(delta) * (Math.abs(delta) - deadzone);
         const norm = Math.max(-1, Math.min(1, effective / 28));
-        // Gentle progressive curve for fine lane control without jerky snapping
         targetSteer = Math.sign(norm) * Math.pow(Math.abs(norm), 1.35);
       }
-      smoothedTiltRef.current += (targetSteer - smoothedTiltRef.current) * 0.18;
+      smoothedTiltRef.current += (targetSteer - smoothedTiltRef.current) * 0.16;
       if (Math.abs(smoothedTiltRef.current) < 0.015 && targetSteer === 0) {
         smoothedTiltRef.current = 0;
       }
@@ -570,24 +696,35 @@ export default function App() {
 
   if (gameState === 'TITLE_MENU') {
     return (
-      <>
+      <div className="w-full min-h-[100dvh] overflow-x-hidden">
         <StartScreen
+          initialTab={menuTab}
           playerName={playerName}
           selectedRoute={routeId}
           selectedVehicle={vehicleId}
           selectedDifficulty={difficultyId}
-          selectedMission={missionId}
+          selectedLevel={selectedLevel}
+          highestUnlockedLevel={highestUnlockedLevel}
+          levelStars={levelStars}
+          isFreeRoam={isFreeRoam}
+          weatherPreference={weatherPreference}
+          walletPoints={walletPoints}
+          ownedVehicles={ownedVehicles}
           highScore={highScore}
           leaderboard={leaderboard}
           muted={muted}
           onChangePlayerName={handleChangePlayerName}
           onSelectRoute={setRouteId}
           onSelectVehicle={setVehicleId}
+          onBuyVehicle={handleBuyVehicle}
           onSelectDifficulty={setDifficultyId}
-          onSelectMission={setMissionId}
+          onSelectLevel={handleSelectLevel}
+          onToggleFreeRoam={setIsFreeRoam}
+          onSelectWeather={setWeatherPreference}
           onToggleMute={handleToggleMute}
           onOpenSettings={(tab) => setSettingsModalTab(tab)}
-          onStart={startRace}
+          onOpenHowToPlay={() => setShowHowToPlay(true)}
+          onStart={() => launchRace()}
         />
         {settingsModalTab && (
           <SettingsAboutModal
@@ -600,16 +737,41 @@ export default function App() {
             onToggleMusic={handleToggleMusic}
             onToggleGyro={handleToggleGyro}
             onResetHighScore={handleResetHighScore}
+            onOpenHowToPlay={() => {
+              setSettingsModalTab(null);
+              setShowHowToPlay(true);
+            }}
+            onOpenPrivacyPolicy={() => setShowPrivacyViewer(true)}
             onClose={() => setSettingsModalTab(null)}
           />
         )}
-      </>
+        {showHowToPlay && (
+          <HowToPlayModal
+            onClose={() => setShowHowToPlay(false)}
+            onStartNow={() => {
+              setShowHowToPlay(false);
+              launchRace();
+            }}
+          />
+        )}
+        {(!privacyAccepted || showPrivacyViewer) && (
+          <PrivacyConsentModal
+            readOnly={privacyAccepted && showPrivacyViewer}
+            onAccept={() => {
+              savePrivacyPolicyAccepted();
+              setPrivacyAccepted(true);
+              setShowPrivacyViewer(false);
+            }}
+            onClose={() => setShowPrivacyViewer(false)}
+          />
+        )}
+      </div>
     );
   }
 
   return (
-    <div className="h-[100dvh] w-full bg-[#080b10] text-slate-100 relative overflow-hidden select-none">
-      {/* Full-Viewport 3D WebGL Scene Container (Isolated from React HUD children) */}
+    <div className="h-[100dvh] w-full bg-[#070b14] text-slate-100 relative overflow-hidden select-none">
+      {/* Full-Viewport WebGL Scene Container (Isolated from React HUD children) */}
       <div
         ref={canvasMountRef}
         onPointerDown={handleViewportPointerDown}
@@ -619,16 +781,19 @@ export default function App() {
         className="absolute inset-0 w-full h-full touch-none"
       />
 
-      {/* Semantic Floating DOM HUD & Bottom Touch Dock */}
+      {/* Semantic Floating DOM HUD & Simplified Bottom Dock */}
       <div className="relative z-10 h-full w-full pointer-events-none flex flex-col justify-between">
         {hud ? (
           <GameHud
             hud={hud}
             muted={muted}
+            gyroEnabled={gyroEnabled}
             onPause={handlePause}
             onToggleMute={handleToggleMute}
+            onToggleGyro={handleToggleGyro}
             onOpenSettings={handleOpenSettingsInGame}
             onCycleCamera={handleCycleCamera}
+            onCycleWeather={handleCycleWeather}
           />
         ) : (
           <div />
@@ -636,12 +801,8 @@ export default function App() {
 
         <div className="pointer-events-auto">
           <TouchControls
-            speedKmh={hud?.speedKmh ?? 80}
             sirenActiveSec={hud?.sirenActiveSec ?? 0}
             sirenCooldownSec={hud?.sirenCooldownSec ?? 0}
-            gyroEnabled={gyroEnabled}
-            onToggleGyro={handleToggleGyro}
-            onCalibrateGyro={handleCalibrateGyro}
             onSteerLeft={(pressed) => {
               inputRef.current.left = pressed;
               if (pressed) inputRef.current.pointerSteerX = null;
@@ -653,31 +814,26 @@ export default function App() {
             onAccelerate={(pressed) => {
               inputRef.current.accelerate = pressed;
             }}
-            onBrake={(pressed) => {
-              inputRef.current.brake = pressed;
-            }}
-            onStepSpeed={(delta) => {
-              if (simRef.current && gameState === 'PLAYING') {
-                adjustSimulationThrottle(simRef.current, delta);
-              }
-            }}
             onTriggerSiren={handleTriggerSiren}
           />
         </div>
       </div>
 
-      {gameState === 'PAUSED' && !settingsModalTab && (
+      {gameState === 'PAUSED' && !settingsModalTab && !showHowToPlay && (
         <PauseModal
           onResume={() => {
             soundEngine.unlock();
-            soundEngine.startMusic();
+            soundEngine.startMusic(simRef.current?.level);
             setGameState('PLAYING');
           }}
+          onOpenHowToPlay={() => setShowHowToPlay(true)}
           onOpenSettings={() => setSettingsModalTab('settings')}
-          onRestart={startRace}
-          onBackToMenu={handleBackToMenu}
+          onRestart={() => launchRace()}
+          onBackToMenu={() => handleBackToMenu('niveaux')}
         />
       )}
+
+      {showHowToPlay && <HowToPlayModal onClose={() => setShowHowToPlay(false)} />}
 
       {settingsModalTab && (
         <SettingsAboutModal
@@ -690,7 +846,29 @@ export default function App() {
           onToggleMusic={handleToggleMusic}
           onToggleGyro={handleToggleGyro}
           onResetHighScore={handleResetHighScore}
+          onOpenHowToPlay={() => {
+            setSettingsModalTab(null);
+            setShowHowToPlay(true);
+          }}
+          onOpenPrivacyPolicy={() => setShowPrivacyViewer(true)}
           onClose={() => setSettingsModalTab(null)}
+        />
+      )}
+
+      {showPrivacyViewer && (
+        <PrivacyConsentModal
+          readOnly
+          onAccept={() => setShowPrivacyViewer(false)}
+          onClose={() => setShowPrivacyViewer(false)}
+        />
+      )}
+
+      {levelCompleteSummary && gameState === 'LEVEL_COMPLETE' && (
+        <LevelCompleteModal
+          summary={levelCompleteSummary}
+          onNextLevel={handleNextLevel}
+          onOpenGarage={() => handleBackToMenu('boutique')}
+          onBackToMenu={() => handleBackToMenu('niveaux')}
         />
       )}
 
@@ -698,8 +876,9 @@ export default function App() {
         <GameOverModal
           summary={gameOverSummary}
           leaderboard={leaderboard}
-          onReplay={startRace}
-          onBackToMenu={handleBackToMenu}
+          onReplay={() => launchRace()}
+          onOpenGarage={() => handleBackToMenu('boutique')}
+          onBackToMenu={() => handleBackToMenu('niveaux')}
         />
       )}
     </div>

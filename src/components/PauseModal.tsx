@@ -1,8 +1,9 @@
-import { Home, Play, RotateCcw, Settings } from 'lucide-react';
+import { HelpCircle, Home, Play, RotateCcw, Settings } from 'lucide-react';
 
 interface PauseModalProps {
   onResume: () => void;
   onRestart: () => void;
+  onOpenHowToPlay: () => void;
   onOpenSettings: () => void;
   onBackToMenu: () => void;
 }
@@ -10,6 +11,7 @@ interface PauseModalProps {
 export function PauseModal({
   onResume,
   onRestart,
+  onOpenHowToPlay,
   onOpenSettings,
   onBackToMenu,
 }: PauseModalProps) {
@@ -20,9 +22,9 @@ export function PauseModal({
       aria-modal="true"
       aria-labelledby="pause-title"
     >
-      <div className="w-full max-w-sm ps4-panel border border-slate-600/80 rounded-2xl p-6 flex flex-col gap-5">
+      <div className="w-full max-w-sm console-panel border border-slate-600/80 rounded-2xl p-6 flex flex-col gap-5">
         <div className="text-center">
-          <h2 id="pause-title" className="gta-title-3d text-2xl sm:text-3xl text-white">
+          <h2 id="pause-title" className="console-title text-2xl sm:text-3xl text-white">
             PAUSE
           </h2>
           <p className="text-sm text-slate-300 mt-1">
@@ -38,6 +40,15 @@ export function PauseModal({
           >
             <Play className="w-4 h-4 fill-current" />
             Reprendre
+          </button>
+
+          <button
+            type="button"
+            onClick={onOpenHowToPlay}
+            className="w-full min-h-[44px] py-3 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 text-[#FACC15] font-semibold text-sm flex items-center justify-center gap-2 transition-colors cursor-pointer"
+          >
+            <HelpCircle className="w-4 h-4" />
+            Comment jouer
           </button>
 
           <button

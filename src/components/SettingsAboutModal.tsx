@@ -21,6 +21,7 @@ import {
   X,
 } from 'lucide-react';
 import { useState } from 'react';
+import { soundEngine } from '../game/audio';
 import { DEVELOPER_INFO } from '../game/constants';
 
 interface SettingsAboutModalProps {
@@ -33,6 +34,8 @@ interface SettingsAboutModalProps {
   onToggleMusic: () => void;
   onToggleGyro: () => void;
   onResetHighScore: () => void;
+  onOpenPrivacyPolicy?: () => void;
+  onOpenHowToPlay?: () => void;
   onClose: () => void;
 }
 
@@ -46,8 +49,11 @@ export function SettingsAboutModal({
   onToggleMusic,
   onToggleGyro,
   onResetHighScore,
+  onOpenPrivacyPolicy,
+  onOpenHowToPlay,
   onClose,
 }: SettingsAboutModalProps) {
+  const trackInfo = soundEngine.getCurrentTrackInfo();
   const [tab, setTab] = useState<'settings' | 'about'>(initialTab);
   const [confirmReset, setConfirmReset] = useState(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
@@ -149,11 +155,11 @@ export function SettingsAboutModal({
               <div className="p-4 rounded-md bg-[#121823] border border-slate-800 flex items-center justify-between gap-4">
                 <div>
                   <div className="font-display font-bold text-sm text-white">
-                    Musique africaine traditionnelle
+                    Musique africaine (change à chaque niveau)
                   </div>
                   <div className="text-xs text-slate-400 mt-0.5">
                     {musicEnabled
-                      ? 'Mélodie Likembe, Balafon & Ngoma activée en course.'
+                      ? `Piste Niv.${trackInfo.level} : ${trackInfo.title} · ${trackInfo.style}`
                       : 'Musique de fond en pause.'}
                   </div>
                 </div>
@@ -239,17 +245,25 @@ export function SettingsAboutModal({
 
               {/* Controls Summary */}
               <div className="p-4 rounded-md bg-[#121823] border border-slate-800 text-xs text-slate-300 flex flex-col gap-2">
-                <div className="font-display font-bold text-sm text-white">Commandes</div>
+                <div className="font-display font-bold text-sm text-white">Commandes simplifiées</div>
                 <p>
-                  Clavier : Flèches Gauche/Droite ou Q/D pour diriger · Flèche Haut/W/Z pour
-                  accélérer · Flèche Bas/S pour ralentir · Touche E (ou Maj) pour la Sirène
-                  anti-Kuluna / anti-Biongozis · Touche C pour changer de caméra · Espace/P
-                  pour pause.
+                  Clavier : Flèches Gauche/Droite ou Q/D pour diriger · Haut/Z pour le Boost ·
+                  Bas/S pour ralentir · E pour la Sirène anti-Kuluna / anti-Biongozis · M pour
+                  changer la météo (Jour / Pluie / Nuit) · C pour la caméra · Espace/P pour pause.
                 </p>
                 <p>
-                  Mobile : Penchez le téléphone à droite ou à gauche pour diriger la moto, ou
-                  utilisez les boutons tactiles Gauche / Droite, Accélérer / Ralentir et Sirène.
+                  Mobile : Conduite simplifiée à 1 rangée (Gauche · Sirène · Boost · Droite),
+                  glisser directement sur la route, ou inclinaison du téléphone.
                 </p>
+                {onOpenHowToPlay && (
+                  <button
+                    type="button"
+                    onClick={onOpenHowToPlay}
+                    className="mt-1 self-start px-3 py-1.5 rounded bg-slate-800 hover:bg-slate-700 text-[#FACC15] font-bold text-xs transition-colors cursor-pointer"
+                  >
+                    Ouvrir le guide « Comment jouer »
+                  </button>
+                )}
               </div>
             </>
           ) : (
@@ -423,11 +437,20 @@ export function SettingsAboutModal({
                   </ul>
                 </div>
 
-                <div className="pt-2.5 border-t border-slate-800 text-slate-400 flex items-center gap-2">
-                  <User className="w-3.5 h-3.5 text-[#FACC15] shrink-0" />
-                  <span>
+                <div className="pt-2.5 border-t border-slate-800 text-slate-400 flex flex-wrap items-center justify-between gap-2">
+                  <span className="flex items-center gap-2">
+                    <User className="w-3.5 h-3.5 text-[#FACC15] shrink-0" />
                     {DEVELOPER_INFO.appName} · Version {DEVELOPER_INFO.version}
                   </span>
+                  {onOpenPrivacyPolicy && (
+                    <button
+                      type="button"
+                      onClick={onOpenPrivacyPolicy}
+                      className="text-sky-300 hover:text-sky-200 underline font-semibold text-xs cursor-pointer"
+                    >
+                      Politique de confidentialité
+                    </button>
+                  )}
                 </div>
               </div>
             </div>

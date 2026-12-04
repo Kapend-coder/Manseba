@@ -1,7 +1,10 @@
 export type RouteId = 'lubumbashi' | 'kolwezi';
-export type VehicleId = 'taxi' | 'moto' | 'suv';
+export type VehicleId = 'moto' | 'taxi' | 'suv' | 'superbike' | 'convertible' | 'hypercar';
 export type DifficultyId = 'facile' | 'normal' | 'difficile';
 export type CameraMode = 'chase' | 'hood' | 'aerial';
+export type WeatherMode = 'day' | 'rain' | 'night';
+export type WeatherPreference = 'auto' | WeatherMode;
+
 export type MissionId =
   | 'express_delivery'
   | 'protect_vendors'
@@ -9,7 +12,7 @@ export type MissionId =
   | 'mining_convoy'
   | 'free_roam';
 
-export type GameState = 'TITLE_MENU' | 'PLAYING' | 'PAUSED' | 'GAME_OVER';
+export type GameState = 'TITLE_MENU' | 'PLAYING' | 'PAUSED' | 'LEVEL_COMPLETE' | 'GAME_OVER';
 
 export type GameOverReason = 'fuel' | 'collision' | 'time';
 
@@ -45,11 +48,31 @@ export interface MissionConfig {
   targetSecondary?: number;
 }
 
+export interface LevelConfig {
+  level: number;
+  chapterName: string;
+  title: string;
+  routeId: RouteId;
+  weather: WeatherMode;
+  missionType: Exclude<MissionId, 'free_roam'>;
+  objectiveText: string;
+  targetPrimary: number;
+  targetSecondary: number;
+  rewardPoints: number;
+  timeLimitSec: number;
+  speedScale: number;
+  trafficScale: number;
+  obstacleScale: number;
+  isBossLevel: boolean;
+}
+
 export interface VehicleConfig {
   id: VehicleId;
   name: string;
+  category: 'moto' | 'voiture' | 'luxe';
   tagline: string;
   description: string;
+  price: number; // 0 = gratuit dès le départ
   width: number;
   height: number;
   steerSpeed: number;
@@ -61,7 +84,8 @@ export interface VehicleConfig {
   ratingArmor: number;
   primaryColor: string;
   secondaryColor: string;
-  previewImage: string;
+  accentColor: string;
+  previewImage?: string;
 }
 
 export interface DifficultyConfig {
@@ -122,7 +146,11 @@ export interface SceneryProp {
     | 'lamp'
     | 'sign'
     | 'mine_hill'
-    | 'house';
+    | 'house'
+    | 'residence_kalend'
+    | 'pharmacy_joel'
+    | 'boutique_fabrice'
+    | 'atelier_mujing';
   x: number;
   y: number;
   color: string;
@@ -166,6 +194,7 @@ export interface LeaderboardEntry {
   distanceKm: number;
   routeId: RouteId;
   vehicleId: VehicleId;
+  levelReached?: number;
   missionsCompleted?: number;
   dateIso: string;
 }
@@ -173,9 +202,13 @@ export interface LeaderboardEntry {
 export interface HudSnapshot {
   playerName: string;
   routeId: RouteId;
+  weather: WeatherMode;
+  level: number;
+  isFreeRoam: boolean;
   cameraMode: CameraMode;
   score: number;
   highScore: number;
+  walletPoints: number;
   distanceKm: number;
   speedKmh: number;
   speedModifierPct: number;
@@ -202,10 +235,37 @@ export interface HudSnapshot {
   sirenCooldownSec: number;
 }
 
+export interface LevelCompleteSummary {
+  playerName: string;
+  level: number;
+  nextLevel: number | null;
+  unlockedNewLevel: boolean;
+  chapterName: string;
+  levelTitle: string;
+  routeId: RouteId;
+  weather: WeatherMode;
+  vehicleId: VehicleId;
+  runScore: number;
+  levelRewardPoints: number;
+  totalEarnedPoints: number;
+  newWalletBalance: number;
+  distanceKm: number;
+  coinsCollected: number;
+  troublemakersCleared: number;
+  healthRemaining: number;
+  maxHealth: number;
+  stars: 1 | 2 | 3;
+}
+
 export interface GameOverSummary {
   playerName: string;
   reason: GameOverReason;
+  level: number;
+  isFreeRoam: boolean;
+  weather: WeatherMode;
   score: number;
+  earnedWalletPoints: number;
+  newWalletBalance: number;
   previousHighScore: number;
   isNewRecord: boolean;
   distanceKm: number;
